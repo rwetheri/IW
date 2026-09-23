@@ -125,19 +125,22 @@ def build_request_body(payload):
 
     # Each turn says WHO is speaking and WHAT they sent. A user turn can carry
     # zero or more photos (any turn, not just the first) plus optional text.
-    contents = []
+    messages = []
     for message in payload["messages"]:
-        turn_parts = []
+        content_blocks = []
         for image in message.get("images", []):
-            turn_parts.append({"inlineData": {"mimeType": image["mimeType"], "data": image["data"]}})
+            content_blocks.append({
+                "type": "image",
+                "source": {"type": "base64", "media_type": image["mimeType"], "data": image["data"]},
+            })
         if message.get("text"):
-            turn_parts.append({"text": message["text"]})
-        contents.append({"role": message["role"], "parts": turn_parts})
+            content_blocks.append({"type": "text", "text": message["text"]})
+        messages.append({"role": message["role"], "content": content_blocks})
 
     request_body = {
-        "systemInstruction": {"parts": [{"text": build_system_prompt(payload["settings"])}]},
-        "contents": contents,
-        "generationConfig": {"maxOutputTokens": 4096},
+        "system": build_system_prompt(payload["settings"]),
+        "messages": messages,
+        "max_tokens": 4096,
     }
     return request_body
 
@@ -145,31 +148,32 @@ def build_request_body(payload):
 def call_gemini(request_body, diagnostic=False):
     """Authenticate and send the prepared request body, then read the answer."""
     # The terminal provides the key; it never comes from browser JavaScript.
-    key = os.environ.get("GEMINI_API_KEY", "").strip()
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
+    key = os.environ.get("PORTKEY_API_KEY", "").strip()
+    model = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6")
     validate_settings(key, model)
+    request_body = dict(request_body, model=model)
     api_request = http.Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        "https://api.portkey.ai/v1/messages",
         data=json.dumps(request_body).encode(),
-        headers={"Content-Type": "application/json", "x-goog-api-key": key},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {key}",
+            "anthropic-version": "2023-06-01",
+        },
         method="POST",
     )
-    # This is the actual network call: send the request and read Google's JSON.
+    # This is the actual network call: send the request and read Portkey's JSON.
     try:
         with http.urlopen(api_request, timeout=GOOGLE_TIMEOUT_SECONDS) as response:
             result = json.load(response)
     except (error.URLError, OSError, ValueError) as exc:
         raise gemini_request_error(exc, key, model, diagnostic=diagnostic) from None
-    # Read the generated text from the first answer candidate.
+    # Read the generated text from Claude's content blocks.
     validate_response(result)
-    candidate = result["candidates"][0]
     answer_parts = []
-    content = candidate.get("content", {})
-    for part in content.get("parts", []):
-        part_text = part.get("text")
-        is_thought = part.get("thought", False)
-        if isinstance(part_text, str) and not is_thought:
-            answer_parts.append(part_text)
+    for block in result.get("content", []):
+        if block.get("type") == "text":
+            answer_parts.append(block.get("text", ""))
     answer = "\n".join(answer_parts).strip()
     validate_answer(answer)
     return answer
