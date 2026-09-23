@@ -1,8 +1,6 @@
 """Wayfinder: receive a conversation and settings, ask Gemini, return its answer."""
 import os
 import sys
-from dotenv import load_dotenv
-load_dotenv()
 
 from flask import Flask, abort, request, send_from_directory
 from werkzeug.exceptions import HTTPException
