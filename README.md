@@ -10,7 +10,6 @@ The request pipeline (browser → Flask → Gemini) is unchanged in shape; what 
 the conversation and how the system prompt is built.
 
 ## Codebase map
-
 | File | Responsibility |
 | --- | --- |
 | `index.html` | Main chat view (take photo, chat/speak, conversation log) and the Settings view |
@@ -24,7 +23,6 @@ the conversation and how the system prompt is built.
 | `diagnostics.py` | Commands for listing models and checking model access |
 | `requirements.txt` | Python dependencies |
 | `tests/` | Backend and browser lifecycle tests using simulated responses |
-
 ## Features
 
 - **Confidence-calibrated language.** When enabled in Settings, Wayfinder states clearly-visible
