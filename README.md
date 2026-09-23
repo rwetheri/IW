@@ -1,5 +1,4 @@
 # Wayfinder
-
 Wayfinder is a photo-and-chat app that helps blind and low-vision users navigate unmapped indoor
 spaces. A user takes one or more photos of what's around them, optionally types or speaks a
 message, and gets a short, speakable description of the space, obstacles, and what to do next.
@@ -8,6 +7,9 @@ They can disagree, ask follow-up questions, or take another photo at any point.
 This is a fork of a "Fieldnote" bird-identification demo, restructured for a wayfinding use case.
 The request pipeline (browser → Flask → Gemini) is unchanged in shape; what changed is what's in
 the conversation and how the system prompt is built.
+
+List of sources used in making modifications (Non AI adjustments to code):
+https://medium.com/@oadaramola/a-pitfall-i-almost-fell-into-d1d3461b2fb8 
 
 ## Codebase map
 | File | Responsibility |
