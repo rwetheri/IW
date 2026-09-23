@@ -122,14 +122,21 @@ def validate_payload(payload):
 def error_detail(exc, key):
     """Read Google's diagnostic message without printing the API key."""
     detail = "No readable error details returned."
+    raw = b""
     try:
-        message = json.loads(exc.read(65536)).get("error", {}).get("message")
+        raw = exc.read(65536)
+    except (AttributeError, OSError):
+        pass
+    try:
+        message = json.loads(raw).get("error", {}).get("message")
         if isinstance(message, str):
             message = message.replace(key, "[REDACTED]")
             message = re.sub(r"AIza[\w-]+", "[REDACTED]", message)
             detail = " ".join(message.split())[:1500]
-    except (ValueError, AttributeError, OSError):
-        pass
+    except (ValueError, AttributeError):
+        if raw:
+            text = raw.decode("utf-8", errors="replace").replace(key, "[REDACTED]")
+            detail = "Non-JSON response: " + " ".join(text.split())[:1500]
     return detail
 
 
@@ -180,7 +187,7 @@ def validate_response(result):
         raise APIError(422, "Claude returned no answer for this photo or question. Try a different photo or wording.")
     if result.get("stop_reason") not in (None, "end_turn", "max_tokens", "stop_sequence"):
         raise APIError(422, "Claude could not complete this answer. Try a shorter question or a different photo.")
-        
+
 def validate_answer(text):
     if not text or len(text) > MAX_ANSWER_CHARACTERS:
         raise APIError(502, "Google returned no usable answer. Please retry.")

@@ -146,8 +146,6 @@ def build_request_body(payload):
 
 
 def call_gemini(request_body, diagnostic=False):
-    """Authenticate and send the prepared request body, then read the answer."""
-    # The terminal provides the key; it never comes from browser JavaScript.
     key = os.environ.get("PORTKEY_API_KEY", "").strip()
     model = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6")
     validate_settings(key, model)
@@ -157,8 +155,8 @@ def call_gemini(request_body, diagnostic=False):
         data=json.dumps(request_body).encode(),
         headers={
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {key}",
-            "anthropic-version": "2023-06-01",
+            "x-portkey-api-key": key,
+            "x-portkey-provider": "@your-provider-slug",  # see below
         },
         method="POST",
     )
