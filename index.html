@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wayfinder — Indoor navigation</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="main-view">
+    <header class="top-bar">
+      <h1>Wayfinder</h1>
+      <button id="open-settings" type="button">Settings</button>
+    </header>
+    <p class="tagline">Take a photo of what's around you and ask where to go. Wayfinder describes the space and helps you navigate it.</p>
+
+    <aside aria-label="Model and data information">
+      <p id="model-status" role="status">Checking the Gemini connection…</p>
+      <p>Gemini is a proprietary model hosted by Google; it does not run on your device.
+        Photos you take are sent to Google to be described. Each message sends your photos
+        and the entire conversation again.</p>
+      <p>Wayfinder keeps your conversation in this tab's memory only. Refreshing or starting
+        over clears it. Google's handling of submitted data is governed by
+        <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener noreferrer">its API terms</a>.</p>
+      <p>Wayfinder describes what a camera can see. It can misread a photo or miss something
+        out of frame. Move carefully, use your cane or other mobility aids as usual, and treat
+        descriptions as a supplement to your own judgment, not a replacement for it.</p>
+    </aside>
+
+    <div id="chat-messages" role="log" aria-label="Conversation" aria-live="polite"></div>
+    <p id="result-status" role="status">Take a photo of your surroundings, or type a question, to begin.</p>
+    <p id="chat-error" role="alert" hidden></p>
+    <button id="retry-button" type="button" hidden>Retry last message</button>
+
+    <div id="pending-photos" aria-label="Photos ready to send" hidden></div>
+
+    <form id="chat-form">
+      <label for="chat-input">Ask a question, describe what you're sensing, or add a caption for your photo</label>
+      <textarea id="chat-input" rows="2" maxlength="4000"
+        placeholder="For example: I want to go to room 302."></textarea>
+      <div class="action-row">
+        <button id="take-photo" type="button">Take Photo</button>
+        <button id="chat-speak" type="button" aria-pressed="false">Chat / Speak</button>
+        <button id="send-button" type="submit">Send</button>
+      </div>
+      <input id="image-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple hidden>
+    </form>
+    <div class="secondary-actions">
+      <button id="new-observation" type="button">Start over</button>
+      <label class="speak-toggle"><input id="speak-toggle" type="checkbox" checked> Speak Wayfinder's replies aloud</label>
+    </div>
+    <p class="note">Up to 20 messages per conversation. Your API key stays on the Python server. Text is also readable by your screen reader.</p>
+  </main>
+
+  <section id="settings-view" aria-label="Settings" hidden>
+    <header class="top-bar">
+      <h1>Settings</h1>
+      <button id="exit-settings" type="button">Exit Settings</button>
+    </header>
+
+    <fieldset>
+      <legend>Language</legend>
+      <label class="setting-row">
+        <input id="setting-confidence" type="checkbox">
+        Portray confidence through adjusted linguistic verbiage
+        <span class="hint">Clearly-seen facts are stated plainly; guesses and partly-hidden details are flagged as uncertain instead of stated as fact.</span>
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Describe the following obstacles</legend>
+      <label class="setting-row">
+        <input id="setting-obstacle-physical" type="checkbox">
+        Physical features of the building (walls, doorways, amount of open space)
+      </label>
+      <label class="setting-row">
+        <input id="setting-obstacle-drops" type="checkbox">
+        Drops in the floor or step-downs (stairs, curbs, thresholds, rugs)
+      </label>
+      <label class="setting-row">
+        <input id="setting-obstacle-items" type="checkbox">
+        Items on the floor (backpacks, trash cans, furniture)
+      </label>
+      <p class="hint">Immediate collision or fall hazards are always mentioned, regardless of these settings.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Navigation style</legend>
+      <p class="hint">Choose one to continue. These cannot be selected at the same time.</p>
+      <label class="setting-row">
+        <input id="setting-nav-user" type="radio" name="navigation-mode" value="user">
+        User Directed Navigation — Wayfinder describes the space ("You're walking along this wall") and you decide how to move.
+      </label>
+      <label class="setting-row">
+        <input id="setting-nav-device" type="radio" name="navigation-mode" value="device">
+        Device Directed Navigation — Wayfinder tells you what to do ("Walk alongside this wall").
+      </label>
+      <p id="nav-mode-required" role="alert" class="hint required-hint" hidden>Choose a navigation style before continuing.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Level of detail</legend>
+      <div class="slider-row">
+        <span>Low</span>
+        <input id="setting-detail" type="range" min="1" max="5" step="1" value="3" aria-describedby="detail-value">
+        <span>High</span>
+      </div>
+      <p id="detail-value" class="hint" role="status">Medium detail</p>
+      <p class="hint">Wayfinder favors short responses at every level; this only controls how much supporting detail is included.</p>
+    </fieldset>
+  </section>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
