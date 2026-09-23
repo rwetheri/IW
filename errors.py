@@ -169,19 +169,18 @@ def gemini_request_error(exc, key, model, diagnostic=False):
         return connection_error(exc)
     return APIError(502, "Google returned an unreadable response. Please retry.")
 
-
 def validate_response(result):
-    """Check that Google returned a completed answer candidate."""
+    """Check that Claude returned a completed answer."""
     if not isinstance(result, dict):
-        raise APIError(502, "Google returned an unexpected response. Please retry.")
-    candidates = result.get("candidates") or []
-    if not candidates:
-        raise APIError(422, "Google returned no answer for this photo or question. Try a different photo or wording.")
-    candidate = candidates[0]
-    if candidate.get("finishReason") not in (None, "STOP"):
-        raise APIError(422, "Google could not complete this answer. Try a shorter question or a different photo.")
-
-
+        raise APIError(502, "Claude returned an unexpected response. Please retry.")
+    if result.get("type") == "error":
+        raise APIError(502, "Claude returned an error. Please retry.")
+    content = result.get("content") or []
+    if not content:
+        raise APIError(422, "Claude returned no answer for this photo or question. Try a different photo or wording.")
+    if result.get("stop_reason") not in (None, "end_turn", "max_tokens", "stop_sequence"):
+        raise APIError(422, "Claude could not complete this answer. Try a shorter question or a different photo.")
+        
 def validate_answer(text):
     if not text or len(text) > MAX_ANSWER_CHARACTERS:
         raise APIError(502, "Google returned no usable answer. Please retry.")
