@@ -46,14 +46,14 @@ def run_cli(call_gemini, api_error):
     if args.list_models:
         list_models()
     elif args.check_model:
-        print("Checking model:", os.environ.get("GEMINI_MODEL", "gemini-3.6-flash"))
+        print("Checking model:", os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6"))
         try:
             # This text-only check uses a minimal body without a photo.
             request_body = {
-                "contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
-                "generationConfig": {"maxOutputTokens": 4096},
+                "messages": [{"role": "user", "content": "Reply with OK."}],
+                "max_tokens": 100,
             }
             call_gemini(request_body, diagnostic=True)
-            print("Success: Google accepted a text request. Photo support has not been tested.")
+            print("Success: Claude accepted a text request. Photo support has not been tested.")
         except api_error as exc:
             print(exc.message)
