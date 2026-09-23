@@ -123,55 +123,41 @@ def build_request_body(payload):
     """Build the complete body: system prompt, conversation, and settings."""
     validate_payload(payload)
 
-    # Each turn says WHO is speaking and WHAT they sent. A user turn can carry
-    # zero or more photos (any turn, not just the first) plus optional text.
-    messages = []
+    messages = [{"role": "system", "content": build_system_prompt(payload["settings"])}]
     for message in payload["messages"]:
         content_blocks = []
         for image in message.get("images", []):
-            content_blocks.append({
-                "type": "image",
-                "source": {"type": "base64", "media_type": image["mimeType"], "data": image["data"]},
-            })
+            data_url = f"data:{image['mimeType']};base64,{image['data']}"
+            content_blocks.append({"type": "image_url", "image_url": {"url": data_url}})
         if message.get("text"):
             content_blocks.append({"type": "text", "text": message["text"]})
-        messages.append({"role": message["role"], "content": content_blocks})
+        # Azure OpenAI expects "assistant" content as a plain string, not blocks.
+        role = "assistant" if message["role"] == "assistant" else "user"
+        messages.append({"role": role, "content": content_blocks if role == "user" else message.get("text", "")})
 
-    request_body = {
-        "system": build_system_prompt(payload["settings"]),
-        "messages": messages,
-        "max_tokens": 4096,
-    }
-    return request_body
+    return {"messages": messages, "max_tokens": 2000, "temperature": 0.0}
 
 
 def call_gemini(request_body, diagnostic=False):
-    key = os.environ.get("PORTKEY_API_KEY", "").strip()
-    model = os.environ.get("CLAUDE_MODEL", "claude-sonnet-4-6")
+    """Authenticate and send the prepared request body, then read the answer."""
+    key = os.environ.get("AI_SANDBOX_KEY", "").strip()
+    model = os.environ.get("SANDBOX_MODEL", "gpt-4o")
     validate_settings(key, model)
-    request_body = dict(request_body, model=model)
+    sandbox_endpoint = "https://api-ai-sandbox.princeton.edu/"
+    sandbox_api_version = "2025-03-01-preview"
+    url = f"{sandbox_endpoint}openai/deployments/{model}/chat/completions?api-version={sandbox_api_version}"
     api_request = http.Request(
-        "https://api.portkey.ai/v1/messages",
+        url,
         data=json.dumps(request_body).encode(),
-        headers={
-            "Content-Type": "application/json",
-            "x-portkey-api-key": key,
-            "x-portkey-provider": "@your-provider-slug",  # see below
-        },
+        headers={"Content-Type": "application/json", "api-key": key},
         method="POST",
     )
-    # This is the actual network call: send the request and read Portkey's JSON.
     try:
         with http.urlopen(api_request, timeout=GOOGLE_TIMEOUT_SECONDS) as response:
             result = json.load(response)
     except (error.URLError, OSError, ValueError) as exc:
         raise gemini_request_error(exc, key, model, diagnostic=diagnostic) from None
-    # Read the generated text from Claude's content blocks.
     validate_response(result)
-    answer_parts = []
-    for block in result.get("content", []):
-        if block.get("type") == "text":
-            answer_parts.append(block.get("text", ""))
-    answer = "\n".join(answer_parts).strip()
+    answer = result["choices"][0]["message"]["content"].strip()
     validate_answer(answer)
     return answer

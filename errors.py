@@ -177,17 +177,17 @@ def gemini_request_error(exc, key, model, diagnostic=False):
     return APIError(502, "Google returned an unreadable response. Please retry.")
 
 def validate_response(result):
-    """Check that Claude returned a completed answer."""
+   def validate_response(result):
+    """Check that the Sandbox returned a completed answer."""
     if not isinstance(result, dict):
-        raise APIError(502, "Claude returned an unexpected response. Please retry.")
-    if result.get("type") == "error":
-        raise APIError(502, "Claude returned an error. Please retry.")
-    content = result.get("content") or []
-    if not content:
-        raise APIError(422, "Claude returned no answer for this photo or question. Try a different photo or wording.")
-    if result.get("stop_reason") not in (None, "end_turn", "max_tokens", "stop_sequence"):
-        raise APIError(422, "Claude could not complete this answer. Try a shorter question or a different photo.")
-
+        raise APIError(502, "The AI Sandbox returned an unexpected response. Please retry.")
+    choices = result.get("choices") or []
+    if not choices:
+        raise APIError(422, "The AI Sandbox returned no answer for this photo or question. Try a different photo or wording.")
+    finish_reason = choices[0].get("finish_reason")
+    if finish_reason not in (None, "stop"):
+        raise APIError(422, "The AI Sandbox could not complete this answer. Try a shorter question or a different photo.")
+        
 def validate_answer(text):
     if not text or len(text) > MAX_ANSWER_CHARACTERS:
         raise APIError(502, "Google returned no usable answer. Please retry.")
