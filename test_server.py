@@ -90,10 +90,21 @@ class SandboxCallTests(unittest.TestCase):
         with patch.dict(os.environ, ENV), patch.object(gemini.http, "urlopen", return_value=reply(response)) as send:
             answer = gemini.call_gemini(body)
         req = send.call_args.args[0]
-        self.assertIn("api-ai-sandbox.princeton.edu/openai/deployments/gpt-4o/chat/completions", req.full_url)
-        self.assertNotIn("test-secret", req.full_url)
-        self.assertEqual(req.get_header("Api-key"), "test-secret")
+        self.assertEqual(req.full_url, "https://api.portkey.ai/v1/chat/completions")
+        self.assertEqual(req.get_header("X-portkey-api-key"), "test-secret")
+        self.assertEqual(json.loads(req.data)["model"], "gpt-4o")
         self.assertEqual(answer, "The elevator is ahead on your right.")
+
+    def test_azure_style_endpoint_still_supported(self):
+        env = {**ENV, "SANDBOX_ENDPOINT": "https://api-ai-sandbox.princeton.edu/"}
+        response = {"choices": [{"finish_reason": "stop", "message": {"content": "OK"}}]}
+        with patch.dict(os.environ, env), patch.object(gemini.http, "urlopen", return_value=reply(response)) as send:
+            gemini.call_gemini({"messages": []})
+        req = send.call_args.args[0]
+        self.assertEqual(req.full_url, "https://api-ai-sandbox.princeton.edu/openai/deployments/gpt-4o/chat/completions"
+                                       "?api-version=2025-03-01-preview")
+        self.assertEqual(req.get_header("Api-key"), "test-secret")
+        self.assertNotIn("model", json.loads(req.data))
 
     def test_missing_key(self):
         with patch.dict(os.environ, {}, clear=True), self.assertRaises(errors.APIError) as caught:

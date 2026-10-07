@@ -78,10 +78,14 @@ python3 server.py
 
 | Environment variable | Purpose | Default |
 | --- | --- | --- |
-| `AI_SANDBOX_KEY` | Authenticates requests to the AI Sandbox (sent in the `api-key` header, never to the browser) | Required |
-| `SANDBOX_MODEL` | Deployment name to call | `gpt-4o` |
-| `SANDBOX_ENDPOINT` | AI Sandbox base URL | `https://api-ai-sandbox.princeton.edu/` |
-| `SANDBOX_API_VERSION` | API version query parameter | `2025-03-01-preview` |
+| `AI_SANDBOX_KEY` | Authenticates requests to the AI Sandbox (sent in the `x-portkey-api-key` header, never to the browser) | Required |
+| `SANDBOX_MODEL` | Model to call | `gpt-4o` |
+| `SANDBOX_ENDPOINT` | AI Sandbox gateway URL | `https://api.portkey.ai/v1` |
+| `SANDBOX_API_STYLE` | `portkey`, or `azure` for the older `/openai/deployments/...` format | detected from the endpoint |
+| `SANDBOX_API_VERSION` | API version, used only with the `azure` style | `2025-03-01-preview` |
+
+The Princeton AI Sandbox routes requests through Portkey.ai, an OpenAI-compatible gateway. The older
+`api-ai-sandbox.princeton.edu` address in Princeton's example script no longer resolves.
 | `PORT` | Local web-server port | `4173` |
 
 Restart the server after changing `.env`. The camera needs a secure origin, so open the page
