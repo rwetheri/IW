@@ -1,9 +1,11 @@
 import base64
+import contextlib
 import io
 import json
 import os
 import socket
 import ssl
+import tempfile
 import unittest
 from unittest.mock import patch
 from urllib import error
@@ -11,6 +13,12 @@ from urllib import error
 import server
 import sandbox
 import errors
+import usage
+
+# Keep test calls out of the real usage log.
+_TEST_LOG = tempfile.NamedTemporaryFile(prefix="wayfinder-usage-", suffix=".jsonl", delete=False)
+_TEST_LOG.close()
+usage.LOG_PATH = _TEST_LOG.name
 
 ENV = {"AI_SANDBOX_KEY": "test-secret", "SANDBOX_MODEL": "gpt-4o"}
 
@@ -38,6 +46,12 @@ def payload():
 def completion(description, quality="good", advice="", finish_reason="stop"):
     content = json.dumps({"description": description, "photo_quality": quality, "retake_advice": advice})
     return {"choices": [{"finish_reason": finish_reason, "message": {"role": "assistant", "content": content}}]}
+
+
+def challenge_payload():
+    data = payload()
+    data["messages"].append({"role": "model", "text": "An elevator door is in the center of the photo."})
+    return data
 
 
 def reply(data):
@@ -233,6 +247,79 @@ class SandboxCallTests(unittest.TestCase):
                 sandbox.call_sandbox({"messages": []})
 
 
+class ChallengeTests(unittest.TestCase):
+    def test_challenge_body_hands_over_the_description_and_photos(self):
+        body = sandbox.build_challenge_body(challenge_payload())
+        self.assertIn("You are the Challenger", body["messages"][0]["content"])
+        self.assertEqual(body["messages"][1]["content"][0]["type"], "image_url")
+        self.assertIn("An elevator door is in the center", body["messages"][-1]["content"][0]["text"])
+        self.assertNotIn("response_format", body)
+
+    def test_challenge_validation(self):
+        for data in [payload(),  # ends with the user's message: nothing to challenge yet
+                     {**challenge_payload(), "messages": challenge_payload()["messages"][:-1] + [{"role": "model", "text": " "}]}]:
+            with self.subTest(data=str(data)[:60]), self.assertRaises(errors.APIError):
+                sandbox.build_challenge_body(data)
+        bad = challenge_payload()
+        bad["messages"][1]["challenge"] = {"model": "x", "text": 5}
+        with self.assertRaises(errors.APIError):
+            sandbox.build_challenge_body(bad)
+
+    def test_earlier_challenges_are_shared_with_wayfinder(self):
+        data = challenge_payload()
+        data["messages"][1]["challenge"] = {"model": "claude-sonnet-5-5", "agreement": "disagree",
+                                            "text": "I think that is a closet door, not an elevator."}
+        data["messages"].append({"role": "user", "text": "Which is it?", "images": []})
+        body = sandbox.build_request_body(data)
+        self.assertIn("closet door", body["messages"][2]["content"])
+
+    def test_challenge_uses_challenger_model_and_parses_fenced_json(self):
+        content = 'Here you go:\n```json\n{"agreement": "disagree", "challenge": "That looks like a closet door."}\n```'
+        data = {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}
+        with patch.dict(os.environ, {**ENV, "CHALLENGER_MODEL": "gemini-test"}), \
+             patch.object(sandbox.http, "urlopen", return_value=reply(data)) as send:
+            result = sandbox.challenge(sandbox.build_challenge_body(challenge_payload()))
+        self.assertEqual(json.loads(send.call_args.args[0].data)["model"], "gemini-test")
+        self.assertEqual(result, {"model": "gemini-test", "agreement": "disagree", "text": "That looks like a closet door."})
+
+    def test_challenge_drops_directions(self):
+        content = json.dumps({"agreement": "partly", "challenge": "The door is a closet. Walk past it to the right."})
+        data = {"choices": [{"finish_reason": "stop", "message": {"content": content}}]}
+        with patch.dict(os.environ, ENV), patch.object(sandbox.http, "urlopen", return_value=reply(data)):
+            result = sandbox.challenge(sandbox.build_challenge_body(challenge_payload()))
+        self.assertEqual(result["text"], "The door is a closet.")
+
+
+class UsageTests(unittest.TestCase):
+    def setUp(self):
+        open(usage.LOG_PATH, "w").close()
+
+    def test_every_call_is_logged_with_model_and_purpose(self):
+        data = completion("A hallway.")
+        data["usage"] = {"prompt_tokens": 1000, "completion_tokens": 100, "total_tokens": 1100}
+        with patch.dict(os.environ, ENV), patch.object(sandbox.http, "urlopen", return_value=reply(data)), \
+             contextlib.redirect_stdout(io.StringIO()) as printed:
+            sandbox.describe(sandbox.build_request_body(payload()))
+        self.assertIn("[usage] describe gpt-4o: 1000 in + 100 out", printed.getvalue())
+        summary = usage.summarize()
+        self.assertEqual(summary["calls"], 1)
+        self.assertEqual(summary["total_tokens"], 1100)
+        self.assertEqual(summary["by_purpose"]["describe"]["calls"], 1)
+        self.assertAlmostEqual(summary["estimated_cost_usd"], (1000 * 2.5 + 100 * 10) / 1_000_000)
+
+    def test_unpriced_models_are_listed(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            usage.record("claude-sonnet-5-5", "challenge", {"prompt_tokens": 10, "completion_tokens": 5})
+        summary = usage.summarize()
+        self.assertEqual(summary["unpriced_models"], ["claude-sonnet-5-5"])
+        self.assertEqual(summary["by_model"]["claude-sonnet-5-5"]["total_tokens"], 15)
+
+    def test_failed_calls_without_usage_do_not_crash(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            entry = usage.record("gpt-4o", "describe", None)
+        self.assertEqual(entry["total_tokens"], 0)
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.client = server.app.test_client()
@@ -255,7 +342,7 @@ class HTTPTests(unittest.TestCase):
         with patch.dict(os.environ, ENV):
             status, body = self.fetch("/api/status")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), {"configured": True, "model": "gpt-4o"})
+        self.assertEqual(json.loads(body), {"configured": True, "model": "gpt-4o", "challengerModel": "claude-sonnet-5-5"})
         self.assertNotIn(b"test-secret", body)
 
     def test_chat_endpoint(self):
@@ -267,6 +354,17 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(json.loads(body), {"text": answer["description"], "photoQuality": "retake",
                                             "retakeAdvice": "Tilt the phone up slightly."})
         self.assertEqual(call.call_args.args[0]["messages"][0]["role"], "system")
+
+    def test_challenge_and_usage_endpoints(self):
+        result = {"model": "claude-sonnet-5-5", "agreement": "agree", "text": "I see the same elevator door."}
+        with patch.object(server, "challenge", return_value=result):
+            status, body = self.fetch("/api/challenge", json.dumps(challenge_payload()).encode(),
+                                      {"Content-Type": "application/json"})
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), result)
+        status, body = self.fetch("/api/usage")
+        self.assertEqual(status, 200)
+        self.assertIn("total_tokens", json.loads(body))
 
     def test_rejected_http_requests(self):
         with patch.dict(server.app.config, {"MAX_CONTENT_LENGTH": 10}):

@@ -1,5 +1,5 @@
 import { preparePhoto, validateAnswer, formatAnswer, startRequest, loadSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
-import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, renderSettings, bindSettings, showSettingsView, showMainView } from "./app_ui.js";
+import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, renderSettings, bindSettings, showSettingsView, showMainView, setChallengeHandler, describeChallenge } from "./app_ui.js";
 
 // One conversation in memory. Starting over replaces this object.
 let conversation;
@@ -92,6 +92,48 @@ async function sendMessage(text, images) {
     }
   }
 }
+
+// --- Challenge ----------------------------------------------------------------
+// Sends the conversation, ending with Wayfinder's latest answer, to a second AI
+// in the Princeton AI Sandbox, which checks that answer against the photos.
+async function challengeLatest() {
+  const activeConversation = conversation;
+  const latest = activeConversation.messages.at(-1);
+  if (activeConversation.busy || !latest || latest.role !== "model" || latest.challenge) {
+    return;
+  }
+  activeConversation.busy = true;
+  activeConversation.request = startRequest();
+  showStatus("Asking a second AI to check that description…");
+  updatePage(activeConversation);
+  try {
+    const response = await fetch("/api/challenge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: activeConversation.messages, settings }),
+      signal: activeConversation.request.signal,
+    });
+    const data = await response.json();
+    validateAnswer(response, data);
+    if (activeConversation !== conversation) {
+      return;
+    }
+    latest.challenge = { model: data.model, agreement: data.agreement, text: data.text.trim() };
+    showStatus("Second opinion received. You decide which account to trust.");
+    speak(describeChallenge(latest.challenge));
+  } catch (error) {
+    if (activeConversation === conversation) {
+      showError(error);
+    }
+  } finally {
+    activeConversation.request.finish();
+    activeConversation.busy = false;
+    if (activeConversation === conversation) {
+      updatePage(activeConversation);
+    }
+  }
+}
+setChallengeHandler(challengeLatest);
 
 // --- Photo capture ---------------------------------------------------------
 // Photos can be taken and attached at any point in the conversation, not just

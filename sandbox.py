@@ -9,13 +9,18 @@ import os
 import re
 from urllib import error, request as http
 
-from errors import (validate_payload, validate_settings, sandbox_request_error,
+import usage
+from errors import (validate_payload, validate_challenge_payload, validate_settings, sandbox_request_error,
                     validate_response, validate_answer)
 
 SANDBOX_TIMEOUT_SECONDS = 60
 DEFAULT_ENDPOINT = "https://api.portkey.ai/v1"  # Princeton AI Sandbox gateway (Portkey)
 DEFAULT_API_VERSION = "2025-03-01-preview"
 DEFAULT_MODEL = "gpt-4o"
+# The second, independent AI behind the Challenge button. A different company's
+# model makes real disagreement more likely. Override with CHALLENGER_MODEL in .env.
+DEFAULT_CHALLENGER_MODEL = "claude-sonnet-5-5"
+AGREEMENTS = {"agree", "partly", "disagree"}
 USER_AGENT = "Wayfinder/1.0"
 
 PHOTO_QUALITIES = {"good", "usable", "retake", "none"}
@@ -108,6 +113,27 @@ _DIRECTIVE_PATTERNS = [
 _QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”|'[^']{3,}'")
 
 
+CHALLENGER_PROMPT = """You are the Challenger, a second and independent AI in an app for a \
+blind or low-vision user. Another AI, Wayfinder, has described the user's photo. Your job is to \
+check that description against the photo yourself, so the user is not relying on a single \
+machine's account.
+
+Look at the photo or photos directly. Then say plainly where you agree, where you disagree, what \
+Wayfinder may have missed, misread, overstated, or stated with more certainty than the photo \
+supports, and what neither of you can know from this photo. Be specific about objects, text, and \
+positions in the photo. If you fully agree, say so in one sentence and name the biggest remaining \
+uncertainty. Do not repeat Wayfinder's description back.
+
+Never give movement instructions or route advice, and never tell the user which way to go: the \
+user decides. Describe positions relative to the camera. Always mention an immediate fall or \
+collision hazard you can see if Wayfinder did not. Never use Markdown, lists, or emoji; write \
+plain sentences that can be read aloud.
+
+Reply with a single JSON object and nothing else, with exactly these keys:
+"agreement": "agree", "partly", or "disagree".
+"challenge": your spoken response to the user, in two to four sentences."""
+
+
 def build_system_prompt(settings):
     """Turn the user's settings into additional instructions for this request."""
     parts = [BASE_PROMPT]
@@ -145,12 +171,28 @@ def build_system_prompt(settings):
 def build_request_body(payload):
     """Build the chat-completions body: system prompt plus the conversation."""
     validate_payload(payload)
-
     messages = [{"role": "system", "content": build_system_prompt(payload["settings"])}]
-    for message in payload["messages"]:
+    messages += format_conversation(payload["messages"])
+    return {
+        "messages": messages,
+        "max_tokens": 1200,
+        "temperature": 0.0,
+        "response_format": {"type": "json_object"},
+    }
+
+
+def format_conversation(conversation):
+    """Turn the app's user/model turns into chat-completions messages."""
+    messages = []
+    for message in conversation:
         if message["role"] == "model":
-            # Earlier Wayfinder answers go back as plain assistant text.
-            messages.append({"role": "assistant", "content": message.get("text", "")})
+            # Earlier Wayfinder answers go back as plain assistant text, along
+            # with any second opinion the user asked for.
+            text = message.get("text", "")
+            challenge = message.get("challenge")
+            if challenge:
+                text += f"\n\n[Second opinion from {challenge.get('model', 'another AI')}: {challenge['text']}]"
+            messages.append({"role": "assistant", "content": text})
             continue
         content_blocks = []
         for image in message.get("images", []):
@@ -159,13 +201,40 @@ def build_request_body(payload):
         text = message.get("text") or ("Please describe this photo." if content_blocks else "")
         content_blocks.append({"type": "text", "text": text})
         messages.append({"role": "user", "content": content_blocks})
+    return messages
 
-    return {
-        "messages": messages,
-        "max_tokens": 1200,
-        "temperature": 0.0,
-        "response_format": {"type": "json_object"},
-    }
+
+def build_challenge_body(payload):
+    """Ask a second AI to check Wayfinder's most recent description against the photos."""
+    validate_challenge_payload(payload)
+    settings = payload["settings"]
+    system = CHALLENGER_PROMPT
+    if settings.get("confidenceLanguage"):
+        system += "\n\nCalibrate your language to how visually certain each claim is."
+    *earlier, latest = payload["messages"]
+    messages = [{"role": "system", "content": system}] + format_conversation(earlier)
+    # Hand over Wayfinder's answer as something to check, not as the Challenger's own words.
+    messages.append({"role": "user", "content": [{"type": "text", "text": (
+        "Wayfinder's most recent description was:\n\n" + latest.get("text", "") +
+        "\n\nCheck it against the photo or photos above and reply with the JSON object.")}]})
+    # No response_format here: not every provider behind the Sandbox supports it,
+    # so the JSON is requested in the prompt and parsed leniently.
+    return {"messages": messages, "max_tokens": 800, "temperature": 0.3}
+
+
+def _load_json_object(content):
+    """Parse a JSON object, tolerating code fences or text around it."""
+    try:
+        data = json.loads(content)
+    except (TypeError, ValueError):
+        match = re.search(r"\{.*\}", content or "", re.DOTALL)
+        if not match:
+            return None
+        try:
+            data = json.loads(match.group(0))
+        except ValueError:
+            return None
+    return data if isinstance(data, dict) else None
 
 
 def find_directive(text):
@@ -187,11 +256,8 @@ def drop_directive_sentences(text):
 
 def parse_answer(content):
     """Read the model's JSON reply; fall back to plain text if it isn't JSON."""
-    try:
-        data = json.loads(content)
-    except (TypeError, ValueError):
-        data = None
-    if not isinstance(data, dict):
+    data = _load_json_object(content)
+    if data is None:
         return {"description": (content or "").strip(), "photoQuality": "none", "retakeAdvice": ""}
     description = data.get("description")
     advice = data.get("retake_advice")
@@ -222,10 +288,18 @@ def sandbox_target(model):
     return f"{endpoint}/chat/completions", "x-portkey-api-key", True
 
 
-def call_sandbox(request_body, diagnostic=False):
-    """Authenticate, send one chat-completions request, and return the answer text."""
+def configured_model():
+    return os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+
+
+def challenger_model():
+    return os.environ.get("CHALLENGER_MODEL", DEFAULT_CHALLENGER_MODEL).strip() or DEFAULT_CHALLENGER_MODEL
+
+
+def call_sandbox(request_body, diagnostic=False, model=None, purpose="describe"):
+    """Authenticate, send one chat-completions request, log its tokens, and return the answer text."""
     key = os.environ.get("AI_SANDBOX_KEY", "").strip()
-    model = os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    model = model or configured_model()
     validate_settings(key, model)
     url, key_header, model_in_body = sandbox_target(model)
     body = {**request_body, "model": model} if model_in_body else request_body
@@ -246,6 +320,8 @@ def call_sandbox(request_body, diagnostic=False):
             result = json.load(response)
     except (error.URLError, OSError, ValueError) as exc:
         raise sandbox_request_error(exc, key, model, diagnostic=diagnostic) from None
+    if isinstance(result, dict):
+        usage.record(model, purpose, result.get("usage"))
     validate_response(result)
     answer = (result["choices"][0]["message"].get("content") or "").strip()
     validate_answer(answer)
@@ -273,7 +349,7 @@ def describe(request_body):
                 "states what is visible and where, with no instructions or route advice."
             )},
         ]
-        answer = parse_answer(call_sandbox(repair_body))
+        answer = parse_answer(call_sandbox(repair_body, purpose="rewrite"))
         if find_directive(answer["description"]):
             answer["description"] = drop_directive_sentences(answer["description"])
 
@@ -284,3 +360,21 @@ def describe(request_body):
     if not answer["description"]:
         answer["description"] = "I couldn't put together a description for that. Please try again or take another photo."
     return answer
+
+
+def challenge(request_body):
+    """Get a second AI's check of the latest description, screened like Wayfinder's own answers."""
+    model = challenger_model()
+    content = call_sandbox(request_body, model=model, purpose="challenge")
+    data = _load_json_object(content)
+    if data is None:
+        text, agreement = content.strip(), "partly"
+    else:
+        text = data.get("challenge") if isinstance(data.get("challenge"), str) else ""
+        agreement = data.get("agreement") if data.get("agreement") in AGREEMENTS else "partly"
+    text = text.strip()
+    if find_directive(text):
+        text = drop_directive_sentences(text)
+    if not text:
+        text = "The second AI did not return a usable response. Please try the challenge again."
+    return {"model": model, "agreement": agreement, "text": text}

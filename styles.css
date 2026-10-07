@@ -48,3 +48,8 @@ article button.speak-again { font-size: 0.85rem; padding: 6px 10px; min-height: 
 .note { font-size: 13px; color: #444; }
 :focus-visible { outline: 4px solid #ae744b; outline-offset: 2px; }
 [hidden] { display: none !important; }
+
+article section.challenge { margin: 10px 0 4px; padding: 8px 12px; border-left: 4px solid #5a4a8a; background: #f3f0fa; border-radius: 0 6px 6px 0; }
+article section.challenge.disagree { border-color: #922d20; background: #fbefed; }
+article section.challenge.agree { border-color: #2b4231; background: #eef4ee; }
+article button.challenge-button { display: block; margin-top: 8px; font-size: 0.95rem; padding: 10px 14px; min-height: 44px; background: white; color: #5a4a8a; border-color: #5a4a8a; }

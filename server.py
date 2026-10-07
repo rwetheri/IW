@@ -9,17 +9,13 @@ load_dotenv()
 
 from flask import Flask, abort, request, send_from_directory
 from werkzeug.exceptions import HTTPException
-from sandbox import build_request_body, call_sandbox, describe, DEFAULT_MODEL
+from sandbox import build_request_body, build_challenge_body, call_sandbox, describe, challenge, configured_model, challenger_model
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
 
 app = Flask(__name__, static_folder=None)
 # A message can carry several photos; leave headroom above the raw image limit.
 app.config["MAX_CONTENT_LENGTH"] = (MAX_IMAGE_BYTES * MAX_IMAGES_PER_MESSAGE) + (2 * 1024 * 1024)
 app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1"]
-
-
-def configured_model():
-    return os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
 
 
 @app.post("/api/chat")
@@ -34,12 +30,27 @@ def chat():
     }
 
 
+@app.post("/api/challenge")
+def challenge_route():
+    """Ask a second AI in the Sandbox to check the latest description."""
+    payload = request.get_json()
+    return challenge(build_challenge_body(payload))
+
+
 @app.get("/api/status")
 def status():
     return {
         "configured": bool(os.environ.get("AI_SANDBOX_KEY", "").strip()),
         "model": configured_model(),
+        "challengerModel": challenger_model(),
     }
+
+
+@app.get("/api/usage")
+def usage_route():
+    """Developer view of this month's token use (the server only listens on 127.0.0.1)."""
+    import usage
+    return usage.summarize(request.args.get("month"))
 
 
 @app.get("/")

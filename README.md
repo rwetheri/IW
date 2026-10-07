@@ -14,6 +14,15 @@ describes every sign, number, and doorway in view that bears on the question and
 decision to the user. The `main` branch keeps the original navigation assistant, including
 device-directed navigation.
 
+### Two AIs that can disagree
+Every Wayfinder answer has a **Challenge this description** button. It sends the conversation,
+ending with that answer, to a second model in the AI Sandbox (`CHALLENGER_MODEL`, by default
+`claude-sonnet-5-5`). The Challenger looks at the photos itself and replies with whether it
+agrees, partly agrees, or disagrees, and why. Its answer is shown and spoken under the original,
+and it is sent back as context on later turns so Wayfinder can respond to it. The Challenger
+follows the same rules: it describes only and never gives directions. The user decides which
+account to trust.
+
 ### How "describe only" is enforced
 - The system prompt (`sandbox.py`, `BASE_PROMPT`) defines Wayfinder as a describer, not a
   navigator, and requires hazards to be stated as descriptions rather than commands.
@@ -31,6 +40,7 @@ device-directed navigation.
 | `styles.css` | Layout and high-contrast, large-touch-target styling |
 | `app.js` | Event listeners, conversation state, photo queueing, speech input/output, settings wiring, requests to Python |
 | `server.py` | Flask routes that serve the page and connect browser requests to the AI Sandbox |
+| `usage.py` | Logs tokens for every AI Sandbox call and summarizes them for the developer |
 | `sandbox.py` | Builds the describe-only system prompt, formats the conversation, calls the AI Sandbox, parses the JSON answer, and screens out movement instructions |
 | `app_ui.js` | Page rendering (messages, pending photos, settings panel), speech synthesis, view switching |
 | `app_helpers.js` | Image resizing/encoding, settings load/save, timeouts, cancellation, response checks |
@@ -82,6 +92,7 @@ python3 server.py
 | --- | --- | --- |
 | `AI_SANDBOX_KEY` | Authenticates requests to the AI Sandbox (sent in the `x-portkey-api-key` header, never to the browser) | Required |
 | `SANDBOX_MODEL` | Model to call | `gpt-4o` |
+| `CHALLENGER_MODEL` | Second model used by the Challenge button | `claude-sonnet-5-5` |
 | `SANDBOX_ENDPOINT` | AI Sandbox gateway URL | `https://api.portkey.ai/v1` |
 | `SANDBOX_API_STYLE` | `portkey`, or `azure` for the older `/openai/deployments/...` format | detected from the endpoint |
 | `SANDBOX_API_VERSION` | API version, used only with the `azure` style | `2025-03-01-preview` |
@@ -141,13 +152,28 @@ User takes photo(s) and/or types or speaks a message
   need authentication and usage controls, and a stronger privacy review before sending photos of
   real indoor spaces (which may include other people) to a third-party model.
 
-## Diagnostics
+## Diagnostics and token usage
 
 ```sh
-python3 server.py --check-model
+python3 server.py --check-model              # check SANDBOX_MODEL
+python3 server.py --check-model gemini-2.5-flash   # check any model name
+python3 server.py --check-challenger         # check CHALLENGER_MODEL
+python3 server.py --usage                    # this month's tokens and estimated cost
+python3 server.py --usage 2026-09            # another month
 ```
 
-Sends one small text request and reports success or a redacted error. It does not test photos.
+Every AI Sandbox call (descriptions, rewrites, challenges, and checks) is logged to
+`usage_log.jsonl`, which is git-ignored, with its model, purpose, and prompt and completion
+tokens. While the server runs, each call also prints a line such as:
+
+```text
+[usage] describe gpt-4o: 1843 in + 96 out = 1939 tokens ~$0.0056 | this month: 20411 tokens in 14 calls, ~$0.06 of $250
+```
+
+`http://127.0.0.1:4173/api/usage` returns the same monthly summary as JSON. The Sandbox caps use
+at $250 a month and has no real-time report, so this log is the running count. Cost estimates
+use `PRICES_PER_MILLION` in `usage.py`. Only gpt-4o and gpt-4o-mini are filled in; add other
+models from Portkey's cost table. Models without a price still have their tokens counted.
 
 ## Tests
 

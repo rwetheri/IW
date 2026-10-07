@@ -69,16 +69,20 @@ def _validate_wayfinder_settings(settings):
         raise APIError(400, "Invalid settings.")
 
 
-def validate_payload(payload):
+def validate_payload(payload, ends_with="user"):
     """Reject invalid or oversized inputs before building the API contents.
 
-    These checks are separate so the packaging example above stays readable.
+    A normal request ends with the user's new message. A challenge request ends
+    with the Wayfinder answer being challenged.
     """
     if not isinstance(payload, dict):
         raise APIError(400, "Expected a conversation and settings.")
     messages = payload.get("messages")
     _validate_wayfinder_settings(payload.get("settings"))
-    if not isinstance(messages, list) or not 1 <= len(messages) <= MAX_MESSAGES or len(messages) % 2 != 1:
+    expected_parity = 1 if ends_with == "user" else 0
+    max_messages = MAX_MESSAGES if ends_with == "user" else MAX_MESSAGES + 1
+    if (not isinstance(messages, list) or not 1 <= len(messages) <= max_messages
+            or len(messages) % 2 != expected_parity):
         raise APIError(400, "Start a new conversation after 20 messages.")
 
     total_characters = 0
@@ -102,6 +106,13 @@ def validate_payload(payload):
         if role == "model":
             if images:
                 raise APIError(400, "Invalid conversation order.")
+            challenge = message.get("challenge")
+            if challenge is not None:
+                if (not isinstance(challenge, dict) or not isinstance(challenge.get("text"), str)
+                        or len(challenge["text"]) > MAX_ANSWER_CHARACTERS
+                        or not isinstance(challenge.get("model", ""), str) or len(challenge.get("model", "")) > 100):
+                    raise APIError(400, "A second opinion in this conversation is invalid.")
+                total_characters += len(challenge["text"])
         else:
             if not isinstance(images, list) or len(images) > MAX_IMAGES_PER_MESSAGE:
                 raise APIError(400, f"A message can include at most {MAX_IMAGES_PER_MESSAGE} photos.")
@@ -117,6 +128,13 @@ def validate_payload(payload):
         raise APIError(400, "This conversation is too long. Start a new one.")
     if total_images > MAX_IMAGES_PER_CONVERSATION:
         raise APIError(400, "This conversation has too many photos. Start a new one.")
+
+
+def validate_challenge_payload(payload):
+    validate_payload(payload, ends_with="model")
+    latest = payload["messages"][-1]
+    if not latest.get("text", "").strip():
+        raise APIError(400, "There is no description to challenge yet.")
 
 
 def error_detail(exc, key):

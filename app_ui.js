@@ -13,11 +13,23 @@ const chatContainer = document.querySelector("#chat-messages");
 const pendingPhotosContainer = document.querySelector("#pending-photos");
 const speakToggle = document.querySelector("#speak-toggle");
 
+const agreementLabels = { agree: "agrees", partly: "partly agrees", disagree: "disagrees" };
+
+// app.js registers what the Challenge button does.
+let challengeHandler = null;
+export function setChallengeHandler(handler) {
+  challengeHandler = handler;
+}
+
+export function describeChallenge(challenge) {
+  return `Second opinion from ${challenge.model}, which ${agreementLabels[challenge.agreement] || "responds"}: ${challenge.text}`;
+}
+
 const detailLabels = { 1: "Very low detail", 2: "Low detail", 3: "Medium detail", 4: "High detail", 5: "Very high detail" };
 
-function renderMessages(messages) {
+function renderMessages(messages, busy) {
   chatContainer.replaceChildren();
-  for (const message of messages) {
+  messages.forEach((message, index) => {
     const article = document.createElement("article");
     article.className = message.role;
     const name = document.createElement("strong");
@@ -47,8 +59,29 @@ function renderMessages(messages) {
       speakAgain.addEventListener("click", () => speak(message.text));
       article.append(speakAgain);
     }
+    if (message.role === "model" && message.challenge) {
+      const section = document.createElement("section");
+      section.className = `challenge ${message.challenge.agreement}`;
+      const heading = document.createElement("strong");
+      heading.textContent = `Second opinion: ${message.challenge.model} ${agreementLabels[message.challenge.agreement] || "responds"}`;
+      const text = document.createElement("p");
+      text.textContent = message.challenge.text;
+      section.append(heading, text);
+      article.append(section);
+    }
+    // Only the latest answer can be challenged, once.
+    const isLatest = index === messages.length - 1;
+    if (message.role === "model" && isLatest && !message.challenge && challengeHandler) {
+      const challengeButton = document.createElement("button");
+      challengeButton.type = "button";
+      challengeButton.className = "challenge-button";
+      challengeButton.textContent = "Challenge this description";
+      challengeButton.disabled = Boolean(busy);
+      challengeButton.addEventListener("click", () => challengeHandler());
+      article.append(challengeButton);
+    }
     chatContainer.append(article);
-  }
+  });
 }
 
 export function renderPendingPhotos(pendingPhotos, onRemove) {
@@ -80,11 +113,12 @@ export function showModel(config) {
   if (config.configured) {
     keyStatus = "API key configured.";
   }
-  label.textContent = `Model: ${config.model}. ${keyStatus}`;
+  const challenger = config.challengerModel ? ` Challenger: ${config.challengerModel}.` : "";
+  label.textContent = `Model: ${config.model}.${challenger} ${keyStatus}`;
 }
 
 export function updatePage(conversation) {
-  renderMessages(conversation.messages);
+  renderMessages(conversation.messages, conversation.busy);
   if (conversation.busy) {
     statusLabel.scrollIntoView({ block: "nearest" });
   }

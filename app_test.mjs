@@ -40,9 +40,9 @@ const context = vm.createContext({
   },
   fetch: (url, options) => {
     if (url === "/api/status") return Promise.resolve({ ok: true, json: async () => ({ configured: true, model: "test-model" }) });
-    assert.equal(url, "/api/chat");
+    assert.ok(url === "/api/chat" || url === "/api/challenge");
     return new Promise((resolve) => calls.push({
-      body: JSON.parse(options.body), signal: options.signal,
+      url, body: JSON.parse(options.body), signal: options.signal,
       reply(text, ok = true, extra = {}) { resolve({ ok, json: async () => (ok ? { text, ...extra } : { error: text }) }); },
     }));
   },
@@ -117,10 +117,39 @@ calls[2].reply("A small panel is on the left side of the photo.", true, { photoQ
 await tick();
 assert.equal(run("conversation.messages.length"), 4);
 
+// Challenge sends the conversation ending with the latest answer to a second AI,
+// and attaches its response to that answer.
+const latestArticle = elements.get("#chat-messages").children.at(-1);
+const challengeButton = latestArticle.children.find((child) => child.textContent === "Challenge this description");
+assert.ok(challengeButton, "the latest answer offers a Challenge button");
+challengeButton.listeners.click();
+assert.equal(calls.length, 4);
+assert.equal(calls[3].url, "/api/challenge");
+assert.equal(calls[3].body.messages.length, 4);
+assert.equal(calls[3].body.messages.at(-1).role, "model");
+run('challengeLatest()'); // A second click while busy sends nothing.
+assert.equal(calls.length, 4);
+calls[3].reply("I think the panel is on the right, not the left.", true, { model: "claude-sonnet-5-5", agreement: "disagree" });
+await tick();
+assert.deepEqual(JSON.parse(JSON.stringify(run("conversation.messages[3].challenge"))),
+  { model: "claude-sonnet-5-5", agreement: "disagree", text: "I think the panel is on the right, not the left." });
+assert.equal(run("conversation.messages.length"), 4);
+assert.match(elements.get("#result-status").textContent, /You decide/);
+const challenged = elements.get("#chat-messages").children.at(-1);
+assert.equal(challenged.children.some((child) => child.textContent === "Challenge this description"), false);
+run('challengeLatest()'); // Each answer can only be challenged once.
+assert.equal(calls.length, 4);
+
+// A follow-up carries the second opinion along with the answer it challenged.
+run('sendMessage("Which side is it?", [])');
+assert.equal(calls[4].body.messages[3].challenge.model, "claude-sonnet-5-5");
+calls[4].reply("The photo shows the panel on the right side.");
+await tick();
+
 // Starting over cancels an in-flight request and clears the conversation.
 run('sendMessage("What does the panel feel like?")');
 elements.get("#new-observation").listeners.click();
-assert.equal(calls[3].signal.aborted, true);
+assert.equal(calls[5].signal.aborted, true);
 assert.equal(run("conversation.messages.length"), 0);
 
 // Unsupported file types are rejected without crashing the queue.
@@ -172,4 +201,4 @@ const count = calls.length;
 run('sendMessage("One too many", [])');
 assert.equal(calls.length, count);
 
-console.log("PASS: photo queueing, photo tips, settings persistence, retries, reset/cancellation, and conversation limits.");
+console.log("PASS: photo queueing, photo tips, challenges, settings persistence, retries, reset/cancellation, and conversation limits.");
