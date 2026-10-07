@@ -1,4 +1,4 @@
-"""Validation, API failures, and error responses for the teaching app."""
+"""Validation, AI Sandbox failures, and error responses."""
 import base64
 import binascii
 import json
@@ -26,9 +26,9 @@ class APIError(Exception):
 
 def validate_settings(key, model):
     if not key:
-        raise APIError(503, "The server needs GEMINI_API_KEY. Start it from the terminal where you exported the key.")
+        raise APIError(503, "The server needs AI_SANDBOX_KEY. Add it to your .env file and restart the server.")
     if not re.fullmatch(r"[a-zA-Z0-9._-]+", model):
-        raise APIError(503, "Check the server's GEMINI_MODEL setting.")
+        raise APIError(503, "Check the server's SANDBOX_MODEL setting.")
 
 
 def _validate_image(image):
@@ -120,7 +120,7 @@ def validate_payload(payload):
 
 
 def error_detail(exc, key):
-    """Read Google's diagnostic message without printing the API key."""
+    """Read the AI Sandbox's diagnostic message without printing the API key."""
     detail = "No readable error details returned."
     raw = b""
     try:
@@ -131,7 +131,6 @@ def error_detail(exc, key):
         message = json.loads(raw).get("error", {}).get("message")
         if isinstance(message, str):
             message = message.replace(key, "[REDACTED]")
-            message = re.sub(r"AIza[\w-]+", "[REDACTED]", message)
             detail = " ".join(message.split())[:1500]
     except (ValueError, AttributeError):
         if raw:
@@ -146,51 +145,53 @@ def connection_error(exc):
     if isinstance(exc, error.URLError):
         reason = exc.reason
     if isinstance(reason, TimeoutError):
-        return APIError(504, "The Google request timed out after waiting up to 60 seconds for network activity. Please retry.")
+        return APIError(504, "The AI Sandbox request timed out after waiting up to 60 seconds for network activity. Please retry.")
     if isinstance(reason, ssl.SSLCertVerificationError):
-        return APIError(502, "Python could not verify Google's HTTPS certificate. Check the certificates for the Python installation running this server.")
+        return APIError(502, "Python could not verify the AI Sandbox's HTTPS certificate. Check the certificates for the Python installation running this server.")
     if isinstance(reason, socket.gaierror):
-        return APIError(502, "Python could not resolve Google's server address. Check your internet connection or DNS settings and retry.")
+        return APIError(502, "Python could not resolve the AI Sandbox's server address. Check your internet connection or DNS settings and retry.")
     if isinstance(reason, ssl.SSLError):
-        return APIError(502, "The secure connection to Google failed. Check your network or proxy settings and retry.")
-    return APIError(502, "The connection to Google failed or was interrupted. Check your network or proxy settings and retry.")
+        return APIError(502, "The secure connection to the AI Sandbox failed. Check your network or proxy settings and retry.")
+    return APIError(502, "The connection to the AI Sandbox failed or was interrupted. Check your network or proxy settings and retry.")
 
 
-def gemini_request_error(exc, key, model, diagnostic=False):
+def sandbox_request_error(exc, key, model, diagnostic=False):
     """Translate a failed request into an APIError; this makes no network calls."""
     if isinstance(exc, error.HTTPError):
         if diagnostic:
             detail = error_detail(exc, key)
-            return APIError(502, f"Google HTTP {exc.code}; model={model}\n{detail}")
-        # Never return Google's raw error body: it may contain request details.
+            return APIError(502, f"AI Sandbox HTTP {exc.code}; model={model}\n{detail}")
+        # Never return the AI Sandbox's raw error body: it may contain request details.
         messages = {
-            400: "Google rejected the request. Check your API key and try another photo.",
-            401: "Google could not authenticate the API key. Check the server's key and restart it.",
-            403: "Google denied access. Check your API key permissions and project access.",
-            404: "The configured Gemini model is unavailable. Set GEMINI_MODEL to a model available in your AI Studio account.",
-            429: "Google's quota or rate limit was reached. Wait and retry, or check your AI Studio quota.",
+            400: "The AI Sandbox rejected the request. Check your key and try another photo.",
+            401: "The AI Sandbox could not authenticate the API key. Check the server's key and restart it.",
+            403: "The AI Sandbox denied access. Check your API key permissions and project access.",
+            404: "The configured model is unavailable. Set SANDBOX_MODEL to a deployment your AI Sandbox key can use, such as gpt-4o.",
+            429: "The AI Sandbox's quota or rate limit was reached. Wait and retry, or check your AI Sandbox quota.",
         }
         return APIError(429 if exc.code == 429 else 502,
-                       messages.get(exc.code, "Google is temporarily unavailable. Please retry."))
+                       messages.get(exc.code, "The AI Sandbox is temporarily unavailable. Please retry."))
     if isinstance(exc, (TimeoutError, error.URLError, OSError)):
         return connection_error(exc)
-    return APIError(502, "Google returned an unreadable response. Please retry.")
+    return APIError(502, "The AI Sandbox returned an unreadable response. Please retry.")
 
 def validate_response(result):
-   def validate_response(result):
-    """Check that the Sandbox returned a completed answer."""
+    """Check that the AI Sandbox returned a completed answer."""
     if not isinstance(result, dict):
         raise APIError(502, "The AI Sandbox returned an unexpected response. Please retry.")
     choices = result.get("choices") or []
-    if not choices:
+    if not choices or not isinstance(choices[0], dict) or not isinstance(choices[0].get("message"), dict):
         raise APIError(422, "The AI Sandbox returned no answer for this photo or question. Try a different photo or wording.")
     finish_reason = choices[0].get("finish_reason")
+    if finish_reason == "content_filter":
+        raise APIError(422, "The AI Sandbox's content filter blocked this answer. Try a different photo or wording.")
     if finish_reason not in (None, "stop"):
         raise APIError(422, "The AI Sandbox could not complete this answer. Try a shorter question or a different photo.")
-        
+
+
 def validate_answer(text):
     if not text or len(text) > MAX_ANSWER_CHARACTERS:
-        raise APIError(502, "Google returned no usable answer. Please retry.")
+        raise APIError(502, "The AI Sandbox returned no usable answer. Please retry.")
 
 
 def model_error(exc):

@@ -1,11 +1,17 @@
-"""The hosted-model lesson: package a wayfinding conversation and call Gemini."""
+"""Package a wayfinding conversation and call the Princeton AI Sandbox.
+
+The file keeps its original name; the model is now reached through the AI Sandbox.
+"""
 import json
 import os
 from urllib import error, request as http
 
-from errors import validate_payload, validate_settings, gemini_request_error, validate_response, validate_answer
+from errors import validate_payload, validate_settings, sandbox_request_error, validate_response, validate_answer
 
-GOOGLE_TIMEOUT_SECONDS = 60
+SANDBOX_TIMEOUT_SECONDS = 60
+DEFAULT_ENDPOINT = "https://api-ai-sandbox.princeton.edu/"
+DEFAULT_API_VERSION = "2025-03-01-preview"
+DEFAULT_MODEL = "gpt-4o"
 
 # The part of the system prompt that never changes: the assistant's core role
 # and safety posture. Settings-dependent instructions are appended by
@@ -131,21 +137,24 @@ def build_request_body(payload):
             content_blocks.append({"type": "image_url", "image_url": {"url": data_url}})
         if message.get("text"):
             content_blocks.append({"type": "text", "text": message["text"]})
-        # Azure OpenAI expects "assistant" content as a plain string, not blocks.
-        role = "assistant" if message["role"] == "assistant" else "user"
-        messages.append({"role": role, "content": content_blocks if role == "user" else message.get("text", "")})
+        # The browser labels Wayfinder's earlier answers "model"; the AI Sandbox
+        # expects "assistant", with the content as a plain string.
+        if message["role"] == "model":
+            messages.append({"role": "assistant", "content": message.get("text", "")})
+        else:
+            messages.append({"role": "user", "content": content_blocks})
 
     return {"messages": messages, "max_tokens": 2000, "temperature": 0.0}
 
 
 def call_gemini(request_body, diagnostic=False):
-    """Authenticate and send the prepared request body, then read the answer."""
+    """Authenticate and send the prepared request body to the AI Sandbox, then read the answer."""
     key = os.environ.get("AI_SANDBOX_KEY", "").strip()
-    model = os.environ.get("SANDBOX_MODEL", "gpt-4o")
+    model = os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    endpoint = (os.environ.get("SANDBOX_ENDPOINT", DEFAULT_ENDPOINT).strip() or DEFAULT_ENDPOINT).rstrip("/") + "/"
+    api_version = os.environ.get("SANDBOX_API_VERSION", DEFAULT_API_VERSION).strip() or DEFAULT_API_VERSION
     validate_settings(key, model)
-    sandbox_endpoint = "https://api-ai-sandbox.princeton.edu/"
-    sandbox_api_version = "2025-03-01-preview"
-    url = f"{sandbox_endpoint}openai/deployments/{model}/chat/completions?api-version={sandbox_api_version}"
+    url = f"{endpoint}openai/deployments/{model}/chat/completions?api-version={api_version}"
     api_request = http.Request(
         url,
         data=json.dumps(request_body).encode(),
@@ -153,11 +162,11 @@ def call_gemini(request_body, diagnostic=False):
         method="POST",
     )
     try:
-        with http.urlopen(api_request, timeout=GOOGLE_TIMEOUT_SECONDS) as response:
+        with http.urlopen(api_request, timeout=SANDBOX_TIMEOUT_SECONDS) as response:
             result = json.load(response)
     except (error.URLError, OSError, ValueError) as exc:
-        raise gemini_request_error(exc, key, model, diagnostic=diagnostic) from None
+        raise sandbox_request_error(exc, key, model, diagnostic=diagnostic) from None
     validate_response(result)
-    answer = result["choices"][0]["message"]["content"].strip()
+    answer = (result["choices"][0]["message"].get("content") or "").strip()
     validate_answer(answer)
     return answer
