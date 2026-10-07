@@ -16,6 +16,7 @@ SANDBOX_TIMEOUT_SECONDS = 60
 DEFAULT_ENDPOINT = "https://api.portkey.ai/v1"  # Princeton AI Sandbox gateway (Portkey)
 DEFAULT_API_VERSION = "2025-03-01-preview"
 DEFAULT_MODEL = "gpt-4o"
+USER_AGENT = "Wayfinder/1.0"
 
 PHOTO_QUALITIES = {"good", "usable", "retake", "none"}
 
@@ -229,7 +230,13 @@ def call_sandbox(request_body, diagnostic=False):
     api_request = http.Request(
         url,
         data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", key_header: key},
+        headers={
+            "Content-Type": "application/json",
+            # Portkey sits behind Cloudflare, which rejects Python's default
+            # "Python-urllib" user agent with HTTP 403 (error code 1010).
+            "User-Agent": USER_AGENT,
+            key_header: key,
+        },
         method="POST",
     )
     try:
