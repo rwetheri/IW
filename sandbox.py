@@ -13,7 +13,7 @@ from errors import (validate_payload, validate_settings, sandbox_request_error,
                     validate_response, validate_answer)
 
 SANDBOX_TIMEOUT_SECONDS = 60
-DEFAULT_ENDPOINT = "https://api-ai-sandbox.princeton.edu/"
+DEFAULT_ENDPOINT = "https://api.portkey.ai/v1"  # Princeton AI Sandbox gateway (Portkey)
 DEFAULT_API_VERSION = "2025-03-01-preview"
 DEFAULT_MODEL = "gpt-4o"
 
@@ -200,23 +200,36 @@ def parse_answer(content):
     }
 
 
-def _sandbox_config():
-    key = os.environ.get("AI_SANDBOX_KEY", "").strip()
-    model = os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
-    endpoint = os.environ.get("SANDBOX_ENDPOINT", DEFAULT_ENDPOINT).strip() or DEFAULT_ENDPOINT
-    api_version = os.environ.get("SANDBOX_API_VERSION", DEFAULT_API_VERSION).strip() or DEFAULT_API_VERSION
-    return key, model, endpoint.rstrip("/") + "/", api_version
+def sandbox_target(model):
+    """Return (url, auth_headers, put_model_in_body) for the configured gateway.
+
+    The AI Sandbox now runs through Portkey, which takes OpenAI-style requests at
+    {endpoint}/chat/completions with the key in an x-portkey-api-key header.
+    Set SANDBOX_API_STYLE=azure (or point SANDBOX_ENDPOINT at an Azure-style host)
+    to use the older /openai/deployments/{model} format instead.
+    """
+    endpoint = (os.environ.get("SANDBOX_ENDPOINT", DEFAULT_ENDPOINT).strip() or DEFAULT_ENDPOINT).rstrip("/")
+    style = os.environ.get("SANDBOX_API_STYLE", "").strip().lower()
+    if not style:
+        style = "azure" if ("api-ai-sandbox" in endpoint or "openai.azure.com" in endpoint) else "portkey"
+    if style == "azure":
+        api_version = os.environ.get("SANDBOX_API_VERSION", DEFAULT_API_VERSION).strip() or DEFAULT_API_VERSION
+        url = f"{endpoint}/openai/deployments/{model}/chat/completions?api-version={api_version}"
+        return url, "api-key", False
+    return f"{endpoint}/chat/completions", "x-portkey-api-key", True
 
 
 def call_sandbox(request_body, diagnostic=False):
-    """Authenticate, send one chat-completions request, and return the raw answer text."""
-    key, model, endpoint, api_version = _sandbox_config()
+    """Authenticate, send one chat-completions request, and return the answer text."""
+    key = os.environ.get("AI_SANDBOX_KEY", "").strip()
+    model = os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
     validate_settings(key, model)
-    url = f"{endpoint}openai/deployments/{model}/chat/completions?api-version={api_version}"
+    url, key_header, model_in_body = sandbox_target(model)
+    body = {**request_body, "model": model} if model_in_body else request_body
     api_request = http.Request(
         url,
-        data=json.dumps(request_body).encode(),
-        headers={"Content-Type": "application/json", "api-key": key},
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", key_header: key},
         method="POST",
     )
     try:
@@ -228,7 +241,6 @@ def call_sandbox(request_body, diagnostic=False):
     answer = (result["choices"][0]["message"].get("content") or "").strip()
     validate_answer(answer)
     return answer
-
 
 def describe(request_body):
     """Ask for a description, and make sure it describes rather than directs.

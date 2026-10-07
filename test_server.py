@@ -135,9 +135,9 @@ class SandboxCallTests(unittest.TestCase):
         with patch.dict(os.environ, ENV), patch.object(sandbox.http, "urlopen", return_value=reply(response)) as send:
             answer = sandbox.describe(body)
         req = send.call_args.args[0]
-        self.assertIn("api-ai-sandbox.princeton.edu/openai/deployments/gpt-4o/chat/completions", req.full_url)
-        self.assertNotIn("test-secret", req.full_url)
-        self.assertEqual(req.get_header("Api-key"), "test-secret")
+        self.assertEqual(req.full_url, "https://api.portkey.ai/v1/chat/completions")
+        self.assertEqual(req.get_header("X-portkey-api-key"), "test-secret")
+        self.assertEqual(json.loads(req.data)["model"], "gpt-4o")
         self.assertEqual(answer, {
             "description": "An elevator door is in the center of the photo.",
             "photoQuality": "usable",
@@ -170,6 +170,17 @@ class SandboxCallTests(unittest.TestCase):
             answer = sandbox.describe(sandbox.build_request_body(payload()))
         self.assertEqual(answer["description"], "A hallway with a door on the left.")
         self.assertEqual(answer["photoQuality"], "none")
+
+    def test_azure_style_endpoint_still_supported(self):
+        env = {**ENV, "SANDBOX_ENDPOINT": "https://api-ai-sandbox.princeton.edu/"}
+        response = {"choices": [{"finish_reason": "stop", "message": {"content": "OK"}}]}
+        with patch.dict(os.environ, env), patch.object(sandbox.http, "urlopen", return_value=reply(response)) as send:
+            sandbox.call_sandbox({"messages": []})
+        req = send.call_args.args[0]
+        self.assertEqual(req.full_url, "https://api-ai-sandbox.princeton.edu/openai/deployments/gpt-4o/chat/completions"
+                                       "?api-version=2025-03-01-preview")
+        self.assertEqual(req.get_header("Api-key"), "test-secret")
+        self.assertNotIn("model", json.loads(req.data))
 
     def test_missing_key(self):
         with patch.dict(os.environ, {}, clear=True), self.assertRaises(errors.APIError) as caught:

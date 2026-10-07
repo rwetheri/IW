@@ -166,7 +166,7 @@ def sandbox_request_error(exc, key, model, diagnostic=False):
             400: "The AI Sandbox rejected the request. Check your key and try another photo.",
             401: "The AI Sandbox could not authenticate the API key. Check the server's key and restart it.",
             403: "The AI Sandbox denied access. Check your API key permissions and project access.",
-            404: "The configured model is unavailable. Set SANDBOX_MODEL to a deployment your AI Sandbox key can use, such as gpt-4o.",
+            404: "The configured model is unavailable. Set SANDBOX_MODEL to a model your AI Sandbox key can use, such as gpt-4o.",
             429: "The AI Sandbox's quota or rate limit was reached. Wait and retry, or check your AI Sandbox quota.",
         }
         return APIError(429 if exc.code == 429 else 502,
