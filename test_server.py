@@ -93,6 +93,7 @@ class SandboxCallTests(unittest.TestCase):
         self.assertEqual(req.full_url, "https://api.portkey.ai/v1/chat/completions")
         self.assertEqual(req.get_header("X-portkey-api-key"), "test-secret")
         self.assertEqual(json.loads(req.data)["model"], "gpt-4o")
+        self.assertEqual(req.get_header("User-agent"), "Wayfinder/1.0")
         self.assertEqual(answer, "The elevator is ahead on your right.")
 
     def test_azure_style_endpoint_still_supported(self):
