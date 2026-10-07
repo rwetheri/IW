@@ -76,7 +76,7 @@ export function showModel(config) {
     label.textContent = "Start the server with python3 server.py, then open http://127.0.0.1:4173.";
     return;
   }
-  let keyStatus = "Server needs GEMINI_API_KEY.";
+  let keyStatus = "Server needs AI_SANDBOX_KEY in .env.";
   if (config.configured) {
     keyStatus = "API key configured.";
   }

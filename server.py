@@ -1,12 +1,14 @@
-"""Wayfinder: receive a conversation and settings, ask Gemini, return its answer."""
+"""Wayfinder: receive a conversation and settings, ask the AI Sandbox, return its answer."""
 import os
 import sys
-from dotenv import load_dotenv 
+from dotenv import load_dotenv
+
+# Reads AI_SANDBOX_KEY and SANDBOX_MODEL from .env; the key never reaches the browser.
 load_dotenv()
 
 from flask import Flask, abort, request, send_from_directory
 from werkzeug.exceptions import HTTPException
-from gemini import build_request_body, call_gemini
+from gemini import build_request_body, call_gemini, DEFAULT_MODEL
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
 
 app = Flask(__name__, static_folder=None)
@@ -26,8 +28,8 @@ def chat():
 @app.get("/api/status")
 def status():
     return {
-        "configured": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
-        "model": os.environ.get("GEMINI_MODEL", "gemini-3.6-flash"),
+        "configured": bool(os.environ.get("AI_SANDBOX_KEY", "").strip()),
+        "model": os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL,
     }
 
 
@@ -66,5 +68,5 @@ if __name__ == "__main__":
         from diagnostics import run_cli
         run_cli(call_gemini, APIError)
     else:
-        print("Gemini model:", os.environ.get("GEMINI_MODEL", "gemini-3.6-flash"))
+        print("AI Sandbox model:", os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL))
         app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "4173")))

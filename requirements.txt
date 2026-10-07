@@ -1,2 +1,2 @@
 Flask>=3.1,<4
-pip freeze | grep dotenv
+python-dotenv>=1.0
