@@ -1,12 +1,12 @@
-# Wayfinder — describe-and-retake branch
+# Adversarial Design Wayfinder (describe-and-retake branch)
 
 Wayfinder is a photo-and-chat app for blind and low-vision users. On this branch it does two
 things and deliberately stops there:
 
 1. **Describes photos.** It says what is in the photo, reads signs word for word, and says where
    things are *in the photo* ("a door near the left edge, roughly ten feet from the camera").
-2. **Coaches retakes.** When a photo is blurry, dark, tilted, blocked, or cuts off the subject,
-   it gives a short, non-visual tip for handling the camera ("hold the phone upright and tilt it
+2. **Coaches retakes, only when needed.** When a photo is too blurry, dark, tilted, blocked, or
+   badly aimed to describe what matters, it gives one short, non-visual tip for handling the camera ("hold the phone upright and tilt it
    up slightly; the top of the sign is cut off").
 
 It **never tells the user where to go or how to move**. Asked "which way is room 302?", it
@@ -42,9 +42,9 @@ device-directed navigation.
 
 - **Photo descriptions.** Scene, objects, people, openings, readable text and signs, and where
   each appears relative to the camera.
-- **Retake advice.** Every photo is rated good, usable, or retake. When a retake would help,
-  the reply ends with "Photo tip: …", which is spoken along with the description. You can turn
-  routine tips off in Settings; Wayfinder will still say when a photo can't be described at all.
+- **Retake advice, only when needed.** Every photo is rated good, usable, or retake. Minor flaws
+  count as usable and get no tip. Only a "retake" photo gets a "Photo tip: …", and the server drops
+  any tip on other ratings. You can turn tips off in Settings.
 - **No navigation decisions.** There is no navigation-mode setting on this branch. Wayfinder
   never gives directions (see above).
 - **Confidence-calibrated language**, **obstacle toggles** (building features, floor-level

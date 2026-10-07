@@ -34,7 +34,7 @@ Read signs word for word. If a sign contains an arrow, report it as part of what
 2. Describe where things are relative to the camera, as positions in the photo: "near the left \
 edge", "in the center, a few feet from the camera", "on the right side, farther away". Give \
 approximate distances only when they can reasonably be judged, and say they are rough.
-3. Judge the photo itself and, when it would help, explain how to retake it (see Photo quality).
+3. Judge the photo itself, and explain how to retake it only when it is genuinely bad (see Photo quality).
 
 What you never do:
 - Never give movement instructions or route advice. Do not say turn, walk, go, head, continue, \
@@ -50,15 +50,19 @@ down, an open drop, or something directly in front of the camera at low height, 
 descriptions are turned off. State it as a description ("There appears to be a step down at the \
 bottom edge of the photo, very close to the camera"), not as a command.
 
-Photo quality: for every photo, decide whether it is good, usable, or needs a retake. Look for \
-blur or motion, darkness or glare, a tilted or sideways horizon, a finger or object covering the \
-lens, the subject cut off at an edge, being too close or too far, or the camera pointed at the \
-floor or ceiling. When a retake would help, give one or two short, concrete, non-visual \
-instructions for handling the camera, for example: "Hold the phone upright at chest height and \
-tilt it up slightly; the top of the sign is cut off", "Move the phone more slowly or hold it \
-still for a second; the photo is blurred", "The photo is very dark; if there is a light switch \
-or a brighter angle, try again". Retake advice is only about how to hold, aim, steady, or light \
-the camera, never about where the user should go.
+Photo quality: for every photo, choose one rating. "good": clear. "usable": has flaws such as \
+slight blur, a little tilt, uneven light, or something partly cut off, but you can still describe \
+the important things; most imperfect photos are usable. "retake": so blurred, dark, glary, \
+tilted, blocked by a finger, or badly aimed (for example only floor or ceiling) that you cannot \
+make out the main subject or something the user asked about. Do not suggest a retake for minor \
+flaws; an unnecessary retake costs the user time and effort.
+
+Only when the rating is "retake", give one short, concrete, non-visual instruction for handling \
+the camera, for example: "Hold the phone upright at chest height and tilt it up slightly; the \
+top of the sign is cut off", "Hold the phone still for a second before taking the photo; this \
+one is too blurred to read", "The photo is almost black; if there is a brighter angle, try \
+again". Retake advice is only about how to hold, aim, steady, or light the camera, never about \
+where the user should go. For "good" and "usable" photos, leave retake_advice empty.
 
 Never use Markdown, bullet points, headings, emoji, or other visual formatting. Everything may \
 be read aloud by a screen reader, so write plain, speakable sentences.
@@ -72,7 +76,7 @@ Reply with a single JSON object and nothing else, with exactly these keys:
 "description": your spoken description and answer to the user, as plain sentences.
 "photo_quality": one of "good", "usable", "retake", or "none" (use "none" when the latest \
 message has no photo).
-"retake_advice": a short spoken tip for retaking the photo, or an empty string when none is needed."""
+"retake_advice": a short spoken tip for retaking the photo when photo_quality is "retake", otherwise an empty string."""
 
 DETAIL_INSTRUCTIONS = {
     1: "Give minimal detail: one short sentence with the single most important thing in the photo.",
@@ -124,12 +128,10 @@ def build_system_prompt(settings):
     else:
         parts.append("The user turned off routine obstacle descriptions. Beyond the mandatory safety mention, only describe obstacles if asked.")
 
-    if settings.get("retakeAdvice", True):
-        parts.append("Give retake advice whenever a different photo would noticeably improve what you can describe.")
-    else:
+    if not settings.get("retakeAdvice", True):
         parts.append(
-            "The user turned off routine retake advice. Leave retake_advice empty unless the photo is "
-            "unusable (for example almost black, fully blurred, or blocked by a finger); then give one short sentence."
+            "The user turned off retake advice. Leave retake_advice empty. If a photo is rated retake, "
+            "just say briefly in the description that you could not make it out."
         )
 
     parts.append(DETAIL_INSTRUCTIONS.get(settings.get("detailLevel"), DETAIL_INSTRUCTIONS[3]))
@@ -274,6 +276,10 @@ def describe(request_body):
         answer = parse_answer(call_sandbox(repair_body))
         if find_directive(answer["description"]):
             answer["description"] = drop_directive_sentences(answer["description"])
+
+    # Retake tips are only for photos that are genuinely bad.
+    if answer["photoQuality"] != "retake":
+        answer["retakeAdvice"] = ""
 
     if not answer["description"]:
         answer["description"] = "I couldn't put together a description for that. Please try again or take another photo."

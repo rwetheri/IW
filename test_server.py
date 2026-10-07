@@ -72,8 +72,9 @@ class PromptTests(unittest.TestCase):
         self.assertIn("Calibrate your language", prompt)
         self.assertNotIn("device-directed", prompt)
 
+        self.assertIn("Do not suggest a retake for minor flaws", prompt)
         no_tips = sandbox.build_system_prompt({**default_settings(), "retakeAdvice": False})
-        self.assertIn("turned off routine retake advice", no_tips)
+        self.assertIn("turned off retake advice", no_tips)
 
         no_obstacles = {**default_settings(), "obstacles": {"physicalFeatures": False, "floorDrops": False, "floorItems": False}}
         self.assertIn("turned off routine obstacle descriptions", sandbox.build_system_prompt(no_obstacles))
@@ -130,7 +131,7 @@ class DirectiveTests(unittest.TestCase):
 class SandboxCallTests(unittest.TestCase):
     def test_describe_sends_key_in_header_and_parses_json(self):
         body = sandbox.build_request_body(payload())
-        response = completion("An elevator door is in the center of the photo.", "usable",
+        response = completion("An elevator door is in the center of the photo.", "retake",
                               "Hold the phone a little higher to include the button panel.")
         with patch.dict(os.environ, ENV), patch.object(sandbox.http, "urlopen", return_value=reply(response)) as send:
             answer = sandbox.describe(body)
@@ -141,9 +142,16 @@ class SandboxCallTests(unittest.TestCase):
         self.assertEqual(req.get_header("User-agent"), "Wayfinder/1.0")
         self.assertEqual(answer, {
             "description": "An elevator door is in the center of the photo.",
-            "photoQuality": "usable",
+            "photoQuality": "retake",
             "retakeAdvice": "Hold the phone a little higher to include the button panel.",
         })
+
+    def test_tips_dropped_unless_photo_needs_retake(self):
+        response = completion("A hallway with a door on the left.", "usable", "Tilt the phone up a little.")
+        with patch.dict(os.environ, ENV), patch.object(sandbox.http, "urlopen", return_value=reply(response)):
+            answer = sandbox.describe(sandbox.build_request_body(payload()))
+        self.assertEqual(answer["photoQuality"], "usable")
+        self.assertEqual(answer["retakeAdvice"], "")
 
     def test_directive_triggers_one_rewrite(self):
         body = sandbox.build_request_body(payload())

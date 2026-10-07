@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wayfinder — Photo descriptions</title>
+  <title>Adversarial Design Wayfinder</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <main id="main-view">
     <header class="top-bar">
-      <h1>Wayfinder</h1>
+      <h1>Adversarial Design Wayfinder</h1>
       <button id="open-settings" type="button">Settings</button>
     </header>
-    <p class="tagline">Take a photo and Wayfinder tells you what's in it, and how to retake it if the photo is hard to read. Wayfinder never tells you which way to go: you decide.</p>
+    <p class="tagline">Take a photo and Wayfinder tells you what's in it. If a photo is too blurry or dark to describe, it tells you how to retake it. Wayfinder never tells you which way to go: you decide.</p>
 
     <aside aria-label="Model and data information">
       <p id="model-status" role="status">Checking the AI Sandbox connection…</p>
@@ -87,8 +87,8 @@
       <legend>Photo advice</legend>
       <label class="setting-row">
         <input id="setting-retake-advice" type="checkbox">
-        Suggest how to retake a photo when it's blurry, dark, tilted, or cut off
-        <span class="hint">When off, Wayfinder only mentions a retake if the photo can't be described at all.</span>
+        Suggest how to retake a photo that is too blurry, dark, tilted, or cut off to describe
+        <span class="hint">Tips are only given for photos that are genuinely bad, not for minor flaws. When off, Wayfinder just says it couldn't make the photo out.</span>
       </label>
     </fieldset>
 
