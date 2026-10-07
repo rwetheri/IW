@@ -76,7 +76,7 @@ export function showModel(config) {
     label.textContent = "Start the server with python3 server.py, then open http://127.0.0.1:4173.";
     return;
   }
-  let keyStatus = "Server needs GEMINI_API_KEY.";
+  let keyStatus = "Server needs AI_SANDBOX_KEY in .env.";
   if (config.configured) {
     keyStatus = "API key configured.";
   }
@@ -129,31 +129,19 @@ const confidenceInput = document.querySelector("#setting-confidence");
 const obstaclePhysicalInput = document.querySelector("#setting-obstacle-physical");
 const obstacleDropsInput = document.querySelector("#setting-obstacle-drops");
 const obstacleItemsInput = document.querySelector("#setting-obstacle-items");
-const navUserInput = document.querySelector("#setting-nav-user");
-const navDeviceInput = document.querySelector("#setting-nav-device");
-const navRequiredNotice = document.querySelector("#nav-mode-required");
+const retakeAdviceInput = document.querySelector("#setting-retake-advice");
 const exitSettingsButton = document.querySelector("#exit-settings");
 const detailInput = document.querySelector("#setting-detail");
 const detailValueLabel = document.querySelector("#detail-value");
-
-// A navigation style is required before the user can leave Settings the first
-// time; this just reflects that requirement in the two elements that show it.
-function updateNavigationGate(settings) {
-  const chosen = Boolean(settings.navigationMode);
-  exitSettingsButton.disabled = !chosen;
-  navRequiredNotice.hidden = chosen;
-}
 
 export function renderSettings(settings) {
   confidenceInput.checked = settings.confidenceLanguage;
   obstaclePhysicalInput.checked = settings.obstacles.physicalFeatures;
   obstacleDropsInput.checked = settings.obstacles.floorDrops;
   obstacleItemsInput.checked = settings.obstacles.floorItems;
-  navUserInput.checked = settings.navigationMode === "user";
-  navDeviceInput.checked = settings.navigationMode === "device";
+  retakeAdviceInput.checked = settings.retakeAdvice;
   detailInput.value = String(settings.detailLevel);
   detailValueLabel.textContent = detailLabels[settings.detailLevel];
-  updateNavigationGate(settings);
 }
 
 // Wires the settings form to a live settings object, persisting on every change.
@@ -174,21 +162,9 @@ export function bindSettings(settings) {
     settings.obstacles.floorItems = obstacleItemsInput.checked;
     saveSettings(settings);
   });
-  // Radio inputs share one name, so the browser already enforces that only
-  // one of user-directed / device-directed navigation can be selected.
-  navUserInput.addEventListener("change", () => {
-    if (navUserInput.checked) {
-      settings.navigationMode = "user";
-      saveSettings(settings);
-      updateNavigationGate(settings);
-    }
-  });
-  navDeviceInput.addEventListener("change", () => {
-    if (navDeviceInput.checked) {
-      settings.navigationMode = "device";
-      saveSettings(settings);
-      updateNavigationGate(settings);
-    }
+  retakeAdviceInput.addEventListener("change", () => {
+    settings.retakeAdvice = retakeAdviceInput.checked;
+    saveSettings(settings);
   });
   detailInput.addEventListener("input", () => {
     settings.detailLevel = Number(detailInput.value);
@@ -197,14 +173,10 @@ export function bindSettings(settings) {
   });
 }
 
-export function showSettingsView(settings) {
+export function showSettingsView() {
   mainView.hidden = true;
   settingsView.hidden = false;
-  if (settings && !settings.navigationMode) {
-    navUserInput.focus();
-  } else {
-    exitSettingsButton.focus();
-  }
+  exitSettingsButton.focus();
 }
 
 export function showMainView() {

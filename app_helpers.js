@@ -6,11 +6,11 @@ const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 1600;
 const REQUEST_TIMEOUT_MS = 75000;
 const SUPPORTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const SETTINGS_STORAGE_KEY = "wayfinder-settings";
+const SETTINGS_STORAGE_KEY = "wayfinder-describe-settings";
 
-// Defaults mirror the settings sketch: confidence language on, drops/items
-// described but building-feature descriptions off, no navigation mode chosen
-// yet (the user must pick one), medium detail.
+// Defaults: confidence language on, drops/items described but building-feature
+// descriptions off, retake advice on, medium detail. This branch has no
+// navigation mode: Wayfinder only describes, and the user decides how to move.
 export const DEFAULT_SETTINGS = {
   confidenceLanguage: true,
   obstacles: {
@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
     floorDrops: true,
     floorItems: true,
   },
-  navigationMode: null, // "user" | "device"
+  retakeAdvice: true,
   detailLevel: 3, // 1 (low) .. 5 (high)
 };
 
@@ -34,12 +34,19 @@ export function loadSettings() {
         floorDrops: Boolean(parsed.obstacles?.floorDrops),
         floorItems: Boolean(parsed.obstacles?.floorItems),
       },
-      navigationMode: parsed.navigationMode === "user" || parsed.navigationMode === "device" ? parsed.navigationMode : null,
+      retakeAdvice: parsed.retakeAdvice === undefined ? true : Boolean(parsed.retakeAdvice),
       detailLevel: Number.isInteger(parsed.detailLevel) && parsed.detailLevel >= 1 && parsed.detailLevel <= 5 ? parsed.detailLevel : 3,
     };
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
   }
+}
+
+// Combine the description and any retake tip into the text the user hears
+// and the model sees in later turns.
+export function formatAnswer(data) {
+  const advice = typeof data.retakeAdvice === "string" ? data.retakeAdvice.trim() : "";
+  return advice ? `${data.text.trim()}\n\nPhoto tip: ${advice}` : data.text.trim();
 }
 
 export function saveSettings(settings) {

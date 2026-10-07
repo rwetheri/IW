@@ -1,4 +1,4 @@
-import { preparePhoto, validateAnswer, startRequest, loadSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
+import { preparePhoto, validateAnswer, formatAnswer, startRequest, loadSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
 import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, renderSettings, bindSettings, showSettingsView, showMainView } from "./app_ui.js";
 
 // One conversation in memory. Starting over replaces this object.
@@ -25,7 +25,7 @@ function removePendingPhoto(index) {
 }
 
 // Send the conversation (with any new text and photos) to Python, which adds
-// the key, includes the current settings in the prompt, and calls Gemini.
+// the key, includes the current settings in the prompt, and calls the AI Sandbox.
 async function sendMessage(text, images) {
   const activeConversation = conversation;
   const requestInProgress = activeConversation.busy;
@@ -65,17 +65,19 @@ async function sendMessage(text, images) {
     // Read the backend response and retain the answer in our conversation.
     const data = await response.json();
     validateAnswer(response, data);
-    const answer = data.text;
+    const answer = formatAnswer(data);
     // Ignore an answer that belongs to a conversation the user has cleared.
     if (activeConversation !== conversation) {
       return;
     }
-    // Push the answer to the conversation.
+    // Push the answer (description plus any photo tip) to the conversation.
     activeConversation.messages.push({ role: "model", text: answer });
     if (activeConversation.messages.length >= MAX_CONVERSATION_MESSAGES) {
       showStatus("Start over to begin another conversation.");
+    } else if (data.photoQuality === "retake") {
+      showStatus("Wayfinder suggests retaking the photo. Take another, or ask a question about this one.");
     } else {
-      showStatus("Take a photo, ask a follow-up, or say what you disagree with.");
+      showStatus("Take another photo, ask a follow-up, or say what you disagree with.");
     }
     speak(answer);
   } catch (error) {
@@ -138,7 +140,7 @@ if (SpeechRecognitionClass) {
   recognizer.addEventListener("end", () => {
     listening = false;
     chatSpeakButton.setAttribute("aria-pressed", "false");
-    showStatus("Take a photo, ask a follow-up, or say what you disagree with.");
+    showStatus("Take another photo, ask a follow-up, or say what you disagree with.");
   });
   recognizer.addEventListener("error", () => {
     listening = false;
@@ -179,16 +181,11 @@ retryControl.addEventListener("click", () => sendMessage());
 document.querySelector("#new-observation").addEventListener("click", reset);
 
 // --- Settings view ------------------------------------------------------------
-// A navigation style is required up front: on first run (or if storage was
-// cleared) the app opens straight into Settings and the Exit button stays
-// disabled — see updateNavigationGate() in app_ui.js — until one is picked.
+// No navigation-style choice on this branch, so the app opens on the main view.
 renderSettings(settings);
 bindSettings(settings);
 document.querySelector("#open-settings").addEventListener("click", () => showSettingsView(settings));
 document.querySelector("#exit-settings").addEventListener("click", showMainView);
-if (!settings.navigationMode) {
-  showSettingsView(settings);
-}
 
 // Load configuration from Python; the UI helper only displays it.
 async function loadModelStatus() {

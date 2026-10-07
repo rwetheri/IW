@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Wayfinder — Indoor navigation</title>
+  <title>Wayfinder — Photo descriptions</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -12,32 +12,31 @@
       <h1>Wayfinder</h1>
       <button id="open-settings" type="button">Settings</button>
     </header>
-    <p class="tagline">Take a photo of what's around you and ask where to go. Wayfinder describes the space and helps you navigate it.</p>
+    <p class="tagline">Take a photo and Wayfinder tells you what's in it, and how to retake it if the photo is hard to read. Wayfinder never tells you which way to go: you decide.</p>
 
     <aside aria-label="Model and data information">
-      <p id="model-status" role="status">Checking the Gemini connection…</p>
-      <p>Gemini is a proprietary model hosted by Google; it does not run on your device.
-        Photos you take are sent to Google to be described. Each message sends your photos
-        and the entire conversation again.</p>
+      <p id="model-status" role="status">Checking the AI Sandbox connection…</p>
+      <p>Descriptions come from a model hosted through Princeton's AI Sandbox; it does not run
+        on your device. Photos you take are sent there to be described, and each message sends
+        your photos and the entire conversation again.</p>
       <p>Wayfinder keeps your conversation in this tab's memory only. Refreshing or starting
-        over clears it. Google's handling of submitted data is governed by
-        <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener noreferrer">its API terms</a>.</p>
+        over clears it.</p>
       <p>Wayfinder describes what a camera can see. It can misread a photo or miss something
         out of frame. Move carefully, use your cane or other mobility aids as usual, and treat
         descriptions as a supplement to your own judgment, not a replacement for it.</p>
     </aside>
 
     <div id="chat-messages" role="log" aria-label="Conversation" aria-live="polite"></div>
-    <p id="result-status" role="status">Take a photo of your surroundings, or type a question, to begin.</p>
+    <p id="result-status" role="status">Take a photo to hear what's in it, or type a question, to begin.</p>
     <p id="chat-error" role="alert" hidden></p>
     <button id="retry-button" type="button" hidden>Retry last message</button>
 
     <div id="pending-photos" aria-label="Photos ready to send" hidden></div>
 
     <form id="chat-form">
-      <label for="chat-input">Ask a question, describe what you're sensing, or add a caption for your photo</label>
+      <label for="chat-input">Ask about the photo, describe what you're sensing, or add a caption</label>
       <textarea id="chat-input" rows="2" maxlength="4000"
-        placeholder="For example: I want to go to room 302."></textarea>
+        placeholder="For example: Is there a sign for room 302 in this photo?"></textarea>
       <div class="action-row">
         <button id="take-photo" type="button">Take Photo</button>
         <button id="chat-speak" type="button" aria-pressed="false">Chat / Speak</button>
@@ -85,17 +84,17 @@
     </fieldset>
 
     <fieldset>
-      <legend>Navigation style</legend>
-      <p class="hint">Choose one to continue. These cannot be selected at the same time.</p>
+      <legend>Photo advice</legend>
       <label class="setting-row">
-        <input id="setting-nav-user" type="radio" name="navigation-mode" value="user">
-        User Directed Navigation — Wayfinder describes the space ("You're walking along this wall") and you decide how to move.
+        <input id="setting-retake-advice" type="checkbox">
+        Suggest how to retake a photo when it's blurry, dark, tilted, or cut off
+        <span class="hint">When off, Wayfinder only mentions a retake if the photo can't be described at all.</span>
       </label>
-      <label class="setting-row">
-        <input id="setting-nav-device" type="radio" name="navigation-mode" value="device">
-        Device Directed Navigation — Wayfinder tells you what to do ("Walk alongside this wall").
-      </label>
-      <p id="nav-mode-required" role="alert" class="hint required-hint" hidden>Choose a navigation style before continuing.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Navigation</legend>
+      <p class="hint">Wayfinder only describes. It reads signs and says where things are in the photo, but it never tells you which way to go or how to move. Those decisions are always yours.</p>
     </fieldset>
 
     <fieldset>

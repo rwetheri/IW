@@ -1,4 +1,4 @@
-// DOM and network stubs exercise app state without contacting Google or a browser.
+// DOM and network stubs exercise app state without contacting the AI Sandbox or a browser.
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import assert from "node:assert/strict";
@@ -43,7 +43,7 @@ const context = vm.createContext({
     assert.equal(url, "/api/chat");
     return new Promise((resolve) => calls.push({
       body: JSON.parse(options.body), signal: options.signal,
-      reply(text, ok = true) { resolve({ ok, json: async () => (ok ? { text } : { error: text }) }); },
+      reply(text, ok = true, extra = {}) { resolve({ ok, json: async () => (ok ? { text, ...extra } : { error: text }) }); },
     }));
   },
 });
@@ -57,23 +57,13 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // Default settings load correctly when localStorage is empty.
 assert.equal(run("settings.confidenceLanguage"), true);
-assert.equal(run("settings.navigationMode"), null);
+assert.equal(run("settings.retakeAdvice"), true);
 assert.equal(run("settings.detailLevel"), 3);
+assert.equal(run("'navigationMode' in settings"), false);
 
-// With no navigation mode chosen yet, the app opens straight into Settings
-// and Exit is disabled until one is picked.
-assert.equal(elements.get("#main-view").hidden, true);
-assert.equal(elements.get("#settings-view").hidden, false);
-assert.equal(elements.get("#exit-settings").disabled, true);
-assert.equal(elements.get("#nav-mode-required").hidden, false);
-elements.get("#setting-nav-device").checked = true;
-elements.get("#setting-nav-device").listeners.change();
-assert.equal(run("settings.navigationMode"), "device");
-assert.equal(elements.get("#exit-settings").disabled, false);
-assert.equal(elements.get("#nav-mode-required").hidden, true);
-elements.get("#exit-settings").listeners.click();
-assert.equal(elements.get("#main-view").hidden, false);
+// There is no navigation-style gate: the app opens on the main view.
 assert.equal(elements.get("#settings-view").hidden, true);
+assert.equal(elements.get("#exit-settings").disabled, false);
 
 // Taking a photo queues it without sending anything yet.
 elements.get("#image-input").files = [{ type: "image/jpeg", size: 100 }];
@@ -84,7 +74,7 @@ assert.equal(run("pendingPhotos.length"), 1);
 assert.equal(elements.get("#pending-photos").hidden, false);
 
 // Sending a message attaches the queued photo and current settings.
-elements.get("#chat-input").value = "I want to go to room 302.";
+elements.get("#chat-input").value = "Is there a sign for room 302?";
 let prevented = false;
 elements.get("#chat-form").listeners.submit({ preventDefault() { prevented = true; } });
 assert.equal(prevented, true);
@@ -92,16 +82,21 @@ assert.equal(elements.get("#chat-input").value, "");
 assert.equal(run("pendingPhotos.length"), 0);
 assert.equal(calls.length, 1);
 assert.equal(calls[0].body.messages.length, 1);
-assert.equal(calls[0].body.messages[0].text, "I want to go to room 302.");
+assert.equal(calls[0].body.messages[0].text, "Is there a sign for room 302?");
 assert.equal(calls[0].body.messages[0].images.length, 1);
 assert.deepEqual(calls[0].body.settings, run("settings"));
 assert.equal(elements.get("#result-status").textContent, "Asking Wayfinder\u2026");
 assert.equal(elements.get("#result-status").scrolled, true);
 assert.equal(elements.get("#model-status").textContent, "Model: test-model. API key configured.");
 assert.equal(elements.get("#send-button").disabled, true);
-calls[0].reply("You're facing room 108. There's an elevator about 13 feet ahead on your right.");
+calls[0].reply("A sign on the right side of the photo reads Room 108.", true,
+  { photoQuality: "retake", retakeAdvice: "Tilt the phone up slightly; the top of a second sign is cut off." });
 await tick();
 assert.equal(elements.get("#send-button").disabled, false);
+// The photo tip is kept with the answer so it is shown, spoken, and sent back as context.
+assert.equal(run("conversation.messages[1].text"),
+  "A sign on the right side of the photo reads Room 108.\n\nPhoto tip: Tilt the phone up slightly; the top of a second sign is cut off.");
+assert.match(elements.get("#result-status").textContent, /suggests retaking/);
 
 // A text-only follow-up needs no photo.
 elements.get("#chat-input").value = "I cannot find the elevator control panel.";
@@ -118,7 +113,7 @@ assert.equal(elements.get("#chat-error").hidden, false);
 // Retry resends the same unanswered message instead of duplicating it.
 elements.get("#retry-button").listeners.click();
 assert.deepEqual(calls[2].body, calls[1].body);
-calls[2].reply("It's 3 feet from you on your left.");
+calls[2].reply("A small panel is on the left side of the photo.", true, { photoQuality: "none", retakeAdvice: "" });
 await tick();
 assert.equal(run("conversation.messages.length"), 4);
 
@@ -145,17 +140,13 @@ await tick();
 assert.equal(run("pendingPhotos.length"), 4);
 run("pendingPhotos = []; renderPendingPhotos(pendingPhotos, removePendingPhoto);");
 
-// Settings view: navigation mode radios are mutually exclusive by construction,
-// and each control writes straight through to the persisted settings object.
+// Settings view: each control writes straight through to the persisted settings object.
 elements.get("#open-settings").listeners.click();
 assert.equal(elements.get("#main-view").hidden, true);
 assert.equal(elements.get("#settings-view").hidden, false);
-elements.get("#setting-nav-device").checked = true;
-elements.get("#setting-nav-device").listeners.change();
-assert.equal(run("settings.navigationMode"), "device");
-elements.get("#setting-nav-user").checked = true;
-elements.get("#setting-nav-user").listeners.change();
-assert.equal(run("settings.navigationMode"), "user");
+elements.get("#setting-retake-advice").checked = false;
+elements.get("#setting-retake-advice").listeners.change();
+assert.equal(run("settings.retakeAdvice"), false);
 elements.get("#setting-obstacle-physical").checked = true;
 elements.get("#setting-obstacle-physical").listeners.change();
 assert.equal(run("settings.obstacles.physicalFeatures"), true);
@@ -163,7 +154,7 @@ elements.get("#setting-detail").value = "5";
 elements.get("#setting-detail").listeners.input();
 assert.equal(run("settings.detailLevel"), 5);
 assert.equal(elements.get("#detail-value").textContent, "Very high detail");
-assert.equal(localStorageStore.has("wayfinder-settings"), true);
+assert.equal(localStorageStore.has("wayfinder-describe-settings"), true);
 elements.get("#exit-settings").listeners.click();
 assert.equal(elements.get("#settings-view").hidden, true);
 assert.equal(elements.get("#main-view").hidden, false);
@@ -181,4 +172,4 @@ const count = calls.length;
 run('sendMessage("One too many", [])');
 assert.equal(calls.length, count);
 
-console.log("PASS: photo queueing, multi-photo messages, settings persistence, retries, reset/cancellation, and conversation limits.");
+console.log("PASS: photo queueing, photo tips, settings persistence, retries, reset/cancellation, and conversation limits.");

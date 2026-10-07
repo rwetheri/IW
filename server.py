@@ -1,12 +1,15 @@
-"""Wayfinder: receive a conversation and settings, ask Gemini, return its answer."""
+"""Wayfinder (describe-and-retake): receive a conversation and settings, ask the AI Sandbox, return a description."""
 import os
 import sys
-from dotenv import load_dotenv 
+from dotenv import load_dotenv
+
+# Reads AI_SANDBOX_KEY and SANDBOX_MODEL from .env next to this file. The key
+# never leaves the server: the browser only ever sees whether one is present.
 load_dotenv()
 
 from flask import Flask, abort, request, send_from_directory
 from werkzeug.exceptions import HTTPException
-from gemini import build_request_body, call_gemini
+from sandbox import build_request_body, call_sandbox, describe, DEFAULT_MODEL
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
 
 app = Flask(__name__, static_folder=None)
@@ -14,20 +17,28 @@ app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = (MAX_IMAGE_BYTES * MAX_IMAGES_PER_MESSAGE) + (2 * 1024 * 1024)
 app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1"]
 
-# Flask connects URLs to Python functions and converts dictionaries to JSON.
+
+def configured_model():
+    return os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+
+
 @app.post("/api/chat")
 def chat():
     payload = request.get_json()
     request_body = build_request_body(payload)
-    answer = call_gemini(request_body)
-    return {"text": answer}
+    answer = describe(request_body)
+    return {
+        "text": answer["description"],
+        "photoQuality": answer["photoQuality"],
+        "retakeAdvice": answer["retakeAdvice"],
+    }
 
 
 @app.get("/api/status")
 def status():
     return {
-        "configured": bool(os.environ.get("GEMINI_API_KEY", "").strip()),
-        "model": os.environ.get("GEMINI_MODEL", "gemini-3.6-flash"),
+        "configured": bool(os.environ.get("AI_SANDBOX_KEY", "").strip()),
+        "model": configured_model(),
     }
 
 
@@ -56,7 +67,6 @@ def response_headers(response):
     return response
 
 
-# Error response functions live together in errors.py.
 app.register_error_handler(APIError, model_error)
 app.register_error_handler(HTTPException, request_error)
 
@@ -64,7 +74,7 @@ app.register_error_handler(HTTPException, request_error)
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         from diagnostics import run_cli
-        run_cli(call_gemini, APIError)
+        run_cli(call_sandbox, APIError)
     else:
-        print("Gemini model:", os.environ.get("GEMINI_MODEL", "gemini-3.6-flash"))
+        print("AI Sandbox model:", configured_model())
         app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "4173")))
