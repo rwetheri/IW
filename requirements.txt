@@ -1,2 +1,4 @@
 Flask>=3.1,<4
 python-dotenv>=1.0
+cryptography>=42  # only for the self-signed certificate in phone mode
+qrcode>=7.4       # optional: prints a scannable link in phone mode

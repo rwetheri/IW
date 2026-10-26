@@ -190,5 +190,45 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.fetch("/api/status", headers={"Host": "evil.example"})[0], 400)
 
 
+class PhoneModeTests(unittest.TestCase):
+    def setUp(self):
+        self.config = patch.dict(server.app.config, {
+            "ACCESS_CODE": "abc123", "TRUSTED_HOSTS": ["localhost", "127.0.0.1", "192.168.1.20"]})
+        self.config.start()
+        self.client = server.app.test_client()
+
+    def tearDown(self):
+        self.config.stop()
+
+    def get(self, path, remote="192.168.1.50", host="192.168.1.20:4173"):
+        response = self.client.get(path, base_url=f"https://{host}",
+                                   environ_overrides={"REMOTE_ADDR": remote})
+        response.close()
+        return response
+
+    def test_haptics_script_is_served(self):
+        with self.client.get("/haptics.js", base_url="http://127.0.0.1:4173") as response:
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(b"export function vibrate", response.data)
+
+    def test_other_devices_need_the_access_code(self):
+        self.assertEqual(self.get("/").status_code, 403)
+        self.assertEqual(self.get("/?code=wrong").status_code, 403)
+        response = self.get("/?code=abc123")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("wayfinder_access=abc123", response.headers["Set-Cookie"])
+        self.assertIn("HttpOnly", response.headers["Set-Cookie"])
+        # The cookie is remembered for later page loads and API calls.
+        self.assertEqual(self.get("/").status_code, 200)
+        self.assertEqual(self.get("/api/status").status_code, 200)
+
+    def test_the_computer_itself_needs_no_code(self):
+        self.assertEqual(self.get("/", remote="127.0.0.1", host="127.0.0.1:4173").status_code, 200)
+
+    def test_unknown_hosts_are_still_rejected(self):
+        self.client.set_cookie("wayfinder_access", "abc123", domain="evil.example")
+        self.assertEqual(self.get("/", host="evil.example").status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

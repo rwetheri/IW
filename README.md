@@ -18,6 +18,7 @@ the conversation and how the system prompt is built.
 | `server.py` | Flask routes that serve the page and connect browser requests to the AI Sandbox |
 | `gemini.py` | Builds the settings-aware system prompt, formats the conversation, calls the AI Sandbox (the file keeps its original name), extracts the answer |
 | `app_ui.js` | Page rendering (messages, pending photos, settings panel), speech synthesis, view switching |
+| `haptics.js` | Vibration feedback: the Vibration API on Android, switch-toggle haptic ticks on iPhone (iOS 18+) |
 | `app_helpers.js` | Image resizing/encoding, settings load/save, timeouts, cancellation, response checks |
 | `errors.py` | Input/settings validation, response checks, error messages, API-key redaction |
 | `diagnostics.py` | `--check-model` command for checking AI Sandbox access |
@@ -51,6 +52,15 @@ the conversation and how the system prompt is built.
   `Chat / Speak` button also dictates into the text field by voice. Wayfinder's replies can be
   spoken aloud automatically (toggle in the main view) via speech synthesis, in addition to being
   readable by the user's own screen reader through the page's `role="log"` live region.
+
+- **Vibration feedback.** A short buzz confirms each button press (Take Photo, Send, Chat / Speak,
+  Retry), two pulses mean Wayfinder's reply has arrived, and several pulses mean something went
+  wrong. It can be turned off under Settings → Vibration; the choice is stored on the device and
+  never sent to the server. See [Vibration on iPhone](#vibration-on-iphone) for its limits there.
+- **Works in a phone browser.** The layout adapts to narrow screens, keeps the main buttons within
+  thumb reach at the bottom, respects the iPhone notch, and avoids iOS's zoom-on-focus.
+  `python3 server.py --phone` lets a phone on the same Wi-Fi open the app (see
+  [Using Wayfinder on a phone](#using-wayfinder-on-a-phone)).
 
 ## Setup and configuration
 
@@ -88,8 +98,63 @@ The Princeton AI Sandbox routes requests through Portkey.ai, an OpenAI-compatibl
 `api-ai-sandbox.princeton.edu` address in Princeton's example script no longer resolves.
 | `PORT` | Local web-server port | `4173` |
 
-Restart the server after changing `.env`. The camera needs a secure origin, so open the page
-at `http://127.0.0.1`, not a LAN IP address.
+Restart the server after changing `.env`. On the computer itself, open the page at
+`http://127.0.0.1`. To use a phone, see the next section.
+
+## Using Wayfinder on a phone
+
+The Python server still runs on your computer; the phone opens it over Wi-Fi.
+
+```sh
+python3 server.py --phone
+```
+
+This prints a link like `https://192.168.1.20:4173/?code=…` and, if the optional `qrcode`
+package is installed, a QR code for it. Point the phone's camera at the QR code, or type the link
+into Safari or Chrome. The phone and the computer must be on the same network.
+
+- **Access code.** In phone mode, anything on the network could reach the server and spend your AI
+  Sandbox key, so other devices must open the printed link once. The code is then remembered in a
+  cookie for 30 days. A new code is generated every time the server starts, unless you set
+  `WAYFINDER_ACCESS_CODE`. The computer itself never needs the code.
+- **HTTPS.** Speech input needs a secure (HTTPS) page, so phone mode uses a self-signed certificate
+  by default. The phone will warn that the connection isn't private the first time. On iPhone,
+  tap **Show Details**, then **visit this website**; on Android, tap **Advanced**, then **Proceed**.
+  To avoid the warning, create a trusted certificate (for example with `mkcert`, installing its
+  root certificate on the phone) and set `SSL_CERT_FILE_PATH` and `SSL_KEY_FILE_PATH`. Use
+  `python3 server.py --phone --no-https` for plain HTTP; photos and vibration still work, but
+  speech input may not.
+- **Campus or public Wi-Fi.** Networks like eduroam often stop devices from reaching each other.
+  If the phone can't load the page, turn on the phone's Personal Hotspot, connect the computer to
+  it, and restart `python3 server.py --phone`.
+- **Wrong address.** If the printed address is wrong (for example with a VPN running), set
+  `WAYFINDER_LAN_ADDRESS` to the computer's Wi-Fi IP address.
+- **Spoken replies on iPhone.** iOS only allows speech that starts from a tap, so Wayfinder unlocks
+  speech when you tap Send. Keep the phone's silent switch in mind: Safari's speech is muted when
+  the ringer is off.
+
+| Phone-mode variable | Purpose |
+| --- | --- |
+| `WAYFINDER_ACCESS_CODE` | Use a fixed access code instead of a new random one each run |
+| `WAYFINDER_LAN_ADDRESS` | Override the detected Wi-Fi address |
+| `SSL_CERT_FILE_PATH`, `SSL_KEY_FILE_PATH` | Use your own trusted certificate instead of a self-signed one |
+
+### Vibration on iPhone
+
+Safari, and every other iPhone browser, ignores the standard web Vibration API that Android
+supports. Since iOS 18, Safari plays a light haptic tick when a native switch control is toggled;
+`haptics.js` toggles a hidden switch (invisible to VoiceOver) to borrow that tick, and plays the
+reply and error patterns as two or more ticks. Limits:
+
+- Ticks are short and light, and their strength and length can't be changed.
+- iOS reliably plays them during or right after a tap. The "reply arrived" pulse comes after a
+  network request, so if the answer takes several seconds iOS may skip it. Button-press taps are
+  reliable.
+- iOS 17 and earlier give no vibration, and none plays when System Haptics is off (Settings →
+  Sounds & Haptics) or, on some models, in Low Power Mode. Settings → Vibration says when the
+  browser can't vibrate.
+
+Strong or patterned vibration on iPhone would need a native app or a wrapper such as Capacitor.
 
 ## The request pipeline
 

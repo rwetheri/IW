@@ -1,12 +1,15 @@
 """Wayfinder: receive a conversation and settings, ask the AI Sandbox, return its answer."""
+import hmac
 import os
+import secrets
+import socket
 import sys
 from dotenv import load_dotenv
 
 # Reads AI_SANDBOX_KEY and SANDBOX_MODEL from .env; the key never reaches the browser.
 load_dotenv()
 
-from flask import Flask, abort, request, send_from_directory
+from flask import Flask, abort, redirect, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 from gemini import build_request_body, call_gemini, DEFAULT_MODEL
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
@@ -15,6 +18,9 @@ app = Flask(__name__, static_folder=None)
 # A message can carry several photos; leave headroom above the raw image limit.
 app.config["MAX_CONTENT_LENGTH"] = (MAX_IMAGE_BYTES * MAX_IMAGES_PER_MESSAGE) + (2 * 1024 * 1024)
 app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1"]
+# Set only in phone mode: a random code that other devices must present once.
+app.config["ACCESS_CODE"] = None
+ACCESS_COOKIE = "wayfinder_access"
 
 # Flask connects URLs to Python functions and converts dictionaries to JSON.
 @app.post("/api/chat")
@@ -37,9 +43,28 @@ def status():
 @app.get("/<path:filename>")
 def page(filename="index.html"):
     # Serve only public files, never keys, Python source, or Git metadata.
-    if filename not in {"index.html", "app.js", "app_helpers.js", "app_ui.js", "styles.css"}:
+    if filename not in {"index.html", "app.js", "app_helpers.js", "app_ui.js", "haptics.js", "styles.css"}:
         abort(404)
     return send_from_directory(app.root_path, filename)
+
+
+@app.before_request
+def check_access_code():
+    # In phone mode the server is reachable by anything on the Wi-Fi network, and
+    # every request spends your AI Sandbox key, so other devices need the code
+    # from the printed link. It is remembered in a cookie after the first visit.
+    code = app.config["ACCESS_CODE"]
+    if not code or request.remote_addr in {"127.0.0.1", "::1"}:
+        return None
+    offered = request.args.get("code")
+    if offered is not None and hmac.compare_digest(offered, code):
+        response = redirect(request.path)
+        response.set_cookie(ACCESS_COOKIE, code, max_age=60 * 60 * 24 * 30,
+                            httponly=True, samesite="Strict", secure=request.is_secure)
+        return response
+    if not hmac.compare_digest(request.cookies.get(ACCESS_COOKIE, ""), code):
+        abort(403, description="Open Wayfinder using the link (or QR code) printed by python3 server.py --phone.")
+    return None
 
 
 @app.before_request
@@ -63,10 +88,60 @@ app.register_error_handler(APIError, model_error)
 app.register_error_handler(HTTPException, request_error)
 
 
+def lan_address():
+    """This computer's address on the local network (no traffic is actually sent)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 80))
+            return probe.getsockname()[0]
+        except OSError:
+            return None
+
+
+def print_qr(url):
+    try:
+        import qrcode
+    except ImportError:
+        print("(Install the optional qrcode package to show a scannable QR code here.)")
+        return
+    code = qrcode.QRCode(border=1)
+    code.add_data(url)
+    code.print_ascii(invert=True)
+
+
+def run_phone_mode(port, use_https):
+    address = os.environ.get("WAYFINDER_LAN_ADDRESS") or lan_address()
+    if not address:
+        sys.exit("Could not find this computer's Wi-Fi address. Set WAYFINDER_LAN_ADDRESS and retry.")
+    app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1", address]
+    app.config["ACCESS_CODE"] = os.environ.get("WAYFINDER_ACCESS_CODE") or secrets.token_urlsafe(6)
+
+    ssl_context = None
+    if use_https:
+        cert, key = os.environ.get("SSL_CERT_FILE_PATH"), os.environ.get("SSL_KEY_FILE_PATH")
+        ssl_context = (cert, key) if cert and key else "adhoc"
+    scheme = "https" if ssl_context else "http"
+    url = f"{scheme}://{address}:{port}/?code={app.config['ACCESS_CODE']}"
+
+    print("AI Sandbox model:", os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL))
+    print("\nPhone mode. On a phone connected to the same Wi-Fi, open:\n\n   ", url, "\n")
+    print_qr(url)
+    if ssl_context == "adhoc":
+        print("The certificate is self-signed, so the phone will warn that the connection is not private.")
+        print("On iPhone: tap Show Details, then 'visit this website'. On Android: Advanced, then Proceed.")
+    print("Anyone with this link can use your AI Sandbox key while the server runs. Press Ctrl+C to stop.\n")
+    app.run(host="0.0.0.0", port=port, ssl_context=ssl_context)
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
+    port = int(os.environ.get("PORT", "4173"))
+    args = sys.argv[1:]
+    if args and args[0] == "--phone" and set(args[1:]) <= {"--no-https"}:
+        run_phone_mode(port, use_https="--no-https" not in args)
+    elif args:
         from diagnostics import run_cli
         run_cli(call_gemini, APIError)
     else:
         print("AI Sandbox model:", os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL))
-        app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "4173")))
+        print("To use Wayfinder from a phone, run: python3 server.py --phone")
+        app.run(host="127.0.0.1", port=port)

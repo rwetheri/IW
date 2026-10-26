@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2b4231">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Wayfinder">
+  <meta name="format-detection" content="telephone=no">
   <title>Wayfinder — Indoor navigation</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -106,6 +111,16 @@
       </div>
       <p id="detail-value" class="hint" role="status">Medium detail</p>
       <p class="hint">Wayfinder favors short responses at every level; this only controls how much supporting detail is included.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Vibration</legend>
+      <label class="setting-row">
+        <input id="setting-haptics" type="checkbox" checked>
+        Vibrate for button presses, replies, and errors
+        <span class="hint">One short buzz when you press a button, two when Wayfinder's reply arrives, and several when something goes wrong. On iPhone (iOS 18 or later) these are light taps, and the reply buzz may not play if the answer takes a while.</span>
+      </label>
+      <p id="haptics-unsupported" class="hint" hidden>This browser can't vibrate. On iPhone, update to iOS 18 or later and make sure System Haptics is on in Settings &gt; Sounds &amp; Haptics.</p>
     </fieldset>
   </section>
 

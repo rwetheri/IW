@@ -27,11 +27,13 @@ const localStorage = {
   getItem: (key) => (localStorageStore.has(key) ? localStorageStore.get(key) : null),
   setItem: (key, value) => localStorageStore.set(key, value),
 };
+const vibrations = [];
+const navigator = { userAgent: "Android", maxTouchPoints: 5, vibrate: (pattern) => { vibrations.push(pattern); return true; } };
 const fakeWindow = { SpeechRecognition: undefined, webkitSpeechRecognition: undefined, speechSynthesis: undefined };
 
 const context = vm.createContext({
   console, AbortController, setTimeout, clearTimeout, structuredClone,
-  window: fakeWindow, localStorage,
+  window: fakeWindow, localStorage, navigator,
   URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
   createImageBitmap: async () => ({ width: 2000, height: 1000, close() {} }),
   document: {
@@ -50,6 +52,7 @@ const context = vm.createContext({
 
 // Run the real implementation files in this simulated browser context.
 vm.runInContext(readFileSync("app_helpers.js", "utf8").replaceAll("export ", ""), context);
+vm.runInContext(readFileSync("haptics.js", "utf8").replaceAll("export ", ""), context);
 vm.runInContext(readFileSync("app_ui.js", "utf8").replace(/^import .*;[^\n]*\n/gm, "").replaceAll("export ", ""), context);
 vm.runInContext(readFileSync("app.js", "utf8").replace(/^import .*;[^\n]*\n/gm, ""), context);
 const run = (code) => vm.runInContext(code, context);
@@ -82,6 +85,8 @@ await tick();
 assert.equal(calls.length, 0);
 assert.equal(run("pendingPhotos.length"), 1);
 assert.equal(elements.get("#pending-photos").hidden, false);
+assert.equal(JSON.stringify(vibrations.at(-1)), "[15]", "a queued photo gives a short tap");
+assert.equal(elements.get("#result-status").textContent, "1 photo ready to send.");
 
 // Sending a message attaches the queued photo and current settings.
 elements.get("#chat-input").value = "I want to go to room 302.";
@@ -99,8 +104,10 @@ assert.equal(elements.get("#result-status").textContent, "Asking Wayfinder\u2026
 assert.equal(elements.get("#result-status").scrolled, true);
 assert.equal(elements.get("#model-status").textContent, "Model: test-model. API key configured.");
 assert.equal(elements.get("#send-button").disabled, true);
+assert.equal(JSON.stringify(vibrations.at(-1)), "[15]", "Send gives a short tap");
 calls[0].reply("You're facing room 108. There's an elevator about 13 feet ahead on your right.");
 await tick();
+assert.equal(JSON.stringify(vibrations.at(-1)), "[40,80,40]", "an answer gives the success pattern");
 assert.equal(elements.get("#send-button").disabled, false);
 
 // A text-only follow-up needs no photo.
@@ -112,6 +119,7 @@ assert.equal(calls[1].body.messages[1].role, "model");
 assert.equal(calls[1].body.messages[2].images.length, 0);
 calls[1].reply("Quota reached", false);
 await tick();
+assert.equal(JSON.stringify(vibrations.at(-1)), "[80,80,80,80,80]", "an error gives the warning pattern");
 assert.equal(elements.get("#retry-button").hidden, false);
 assert.equal(elements.get("#chat-error").hidden, false);
 
@@ -168,6 +176,20 @@ elements.get("#exit-settings").listeners.click();
 assert.equal(elements.get("#settings-view").hidden, true);
 assert.equal(elements.get("#main-view").hidden, false);
 
+// Vibration can be turned off in Settings, is remembered, and is not sent to the server.
+assert.equal(elements.get("#setting-haptics").checked, true);
+assert.equal(elements.get("#setting-haptics").disabled, false);
+elements.get("#setting-haptics").checked = false;
+elements.get("#setting-haptics").listeners.change();
+assert.equal(localStorageStore.get("wayfinder-haptics"), "off");
+const before = vibrations.length;
+run('vibrate("success")');
+assert.equal(vibrations.length, before);
+assert.equal("haptics" in run("settings"), false);
+elements.get("#setting-haptics").checked = true;
+elements.get("#setting-haptics").listeners.change();
+assert.equal(run('vibrate("tap")'), true);
+
 // The conversation cap still disables sending once reached.
 run('reset()');
 for (let i = 0; i < 20; i++) {
@@ -181,4 +203,4 @@ const count = calls.length;
 run('sendMessage("One too many", [])');
 assert.equal(calls.length, count);
 
-console.log("PASS: photo queueing, multi-photo messages, settings persistence, retries, reset/cancellation, and conversation limits.");
+console.log("PASS: vibration feedback, photo queueing, multi-photo messages, settings persistence, retries, reset/cancellation, and conversation limits.");
