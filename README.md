@@ -54,8 +54,8 @@ the conversation and how the system prompt is built.
   readable by the user's own screen reader through the page's `role="log"` live region.
 
 - **Vibration feedback.** A short buzz confirms each button press (Take Photo, Send, Chat / Speak,
-  Retry), two pulses mean Wayfinder's reply has arrived, and several pulses mean something went
-  wrong. It can be turned off under Settings → Vibration; the choice is stored on the device and
+  Retry), two short buzzes mean Wayfinder's reply has arrived, and two long buzzes mean something
+  went wrong. It can be turned off under Settings → Vibration; the choice is stored on the device and
   never sent to the server. See [Vibration on iPhone](#vibration-on-iphone) for its limits there.
 - **Works in a phone browser.** The layout adapts to narrow screens, keeps the main buttons within
   thumb reach at the bottom, respects the iPhone notch, and avoids iOS's zoom-on-focus.
@@ -146,7 +146,8 @@ supports. Since iOS 18, Safari plays a light haptic tick when a native switch co
 `haptics.js` toggles a hidden switch (invisible to VoiceOver) to borrow that tick, and plays the
 reply and error patterns as two or more ticks. Limits:
 
-- Ticks are short and light, and their strength and length can't be changed.
+- Ticks are light and their strength can't be changed. A long buzz is imitated with a rapid run
+  of ticks, which feels more like a short rattle than Android's smooth buzz.
 - iOS reliably plays them during or right after a tap. The "reply arrived" pulse comes after a
   network request, so if the answer takes several seconds iOS may skip it. Button-press taps are
   reliable.
