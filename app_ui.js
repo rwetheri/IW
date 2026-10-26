@@ -164,9 +164,19 @@ export function unlockSpeech() {
 // When Wayfinder speaks replies itself, the conversation log stops announcing
 // them too, so a screen-reader user doesn't hear every reply twice at once.
 // The text is still there to read by swiping.
+export function isSpeakingAloud() {
+  return "speechSynthesis" in window && Boolean(window.speechSynthesis) && speakToggle.checked;
+}
+
+// Live mode's update and hazard areas follow the same rule as the conversation log.
+const liveUpdateRegion = document.querySelector("#live-update");
+const liveHazardRegion = document.querySelector("#live-hazard");
+
 function syncLiveRegion() {
-  const speaking = "speechSynthesis" in window && Boolean(window.speechSynthesis) && speakToggle.checked;
+  const speaking = isSpeakingAloud();
   chatContainer.setAttribute("aria-live", speaking ? "off" : "polite");
+  liveUpdateRegion.setAttribute("aria-live", speaking ? "off" : "polite");
+  liveHazardRegion.setAttribute("aria-live", speaking ? "off" : "assertive");
 }
 speakToggle.addEventListener("change", syncLiveRegion);
 syncLiveRegion();

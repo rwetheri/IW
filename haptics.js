@@ -26,6 +26,7 @@ export const PATTERNS = {
   tap: [15],                      // a control was pressed: one quick tap
   success: [SHORT, 100, SHORT],   // Wayfinder's answer arrived: two short
   warning: [LONG, 150, LONG],     // something went wrong: two long
+  hazard: [60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60], // Live mode hazard: six rapid buzzes
 };
 const LONG_BUZZ_MS = 100;
 const TICK_SPACING_MS = 40;

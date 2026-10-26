@@ -28,7 +28,13 @@ const localStorage = {
   setItem: (key, value) => localStorageStore.set(key, value),
 };
 const vibrations = [];
-const navigator = { userAgent: "Android", maxTouchPoints: 5, vibrate: (pattern) => { vibrations.push(pattern); return true; } };
+const stoppedTracks = [];
+const navigator = {
+  userAgent: "Android", maxTouchPoints: 5,
+  vibrate: (pattern) => { vibrations.push(pattern); return true; },
+  mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop() { stoppedTracks.push(true); } }] }) },
+};
+const liveCalls = [];
 const fakeWindow = { SpeechRecognition: undefined, webkitSpeechRecognition: undefined, speechSynthesis: undefined };
 
 const context = vm.createContext({
@@ -41,6 +47,12 @@ const context = vm.createContext({
     querySelectorAll: () => [], createElement: makeElement,
   },
   fetch: (url, options) => {
+    if (url === "/api/live") {
+      return new Promise((resolve) => liveCalls.push({
+        body: JSON.parse(options.body), signal: options.signal,
+        reply(data) { resolve({ ok: true, json: async () => data }); },
+      }));
+    }
     if (url === "/api/status") return Promise.resolve({ ok: true, json: async () => ({ configured: true, model: "test-model", verifierModel: null }) });
     assert.equal(url, "/api/chat");
     return new Promise((resolve) => calls.push({
@@ -54,6 +66,7 @@ const context = vm.createContext({
 vm.runInContext(readFileSync("app_helpers.js", "utf8").replaceAll("export ", ""), context);
 vm.runInContext(readFileSync("haptics.js", "utf8").replaceAll("export ", ""), context);
 vm.runInContext(readFileSync("app_ui.js", "utf8").replace(/^import .*;[^\n]*\n/gm, "").replaceAll("export ", ""), context);
+vm.runInContext(readFileSync("live.js", "utf8").replace(/^import .*;[^\n]*\n/gm, "").replaceAll("export ", ""), context);
 vm.runInContext(readFileSync("app.js", "utf8").replace(/^import .*;[^\n]*\n/gm, ""), context);
 const run = (code) => vm.runInContext(code, context);
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -209,6 +222,45 @@ assert.equal(run('vibrate("tap")'), true);
 assert.equal(JSON.stringify(run("tickTimes(PATTERNS.success)")), "[0,140]");
 assert.equal(JSON.stringify(run("tickTimes(PATTERNS.warning)")), "[0,40,80,120,160,200,240,280,320,360,550,590,630,670,710,750,790,830,870,910]");
 
+// Live mode: camera on, frames sent with the goal; quiet frames say nothing, hazards cut in.
+run("reset()");
+const video = elements.get("#live-video");
+video.play = async () => {};
+video.videoWidth = 1280;
+video.videoHeight = 720;
+elements.get("#chat-input").value = "Find room 302.";
+assert.equal(elements.get("#live-button").disabled, false);
+elements.get("#live-button").listeners.click();
+await tick(); await tick(); await tick();
+assert.equal(run("isLive()"), true);
+assert.equal(elements.get("#live-panel").hidden, false);
+assert.equal(elements.get("#live-button").getAttribute("aria-pressed"), "true");
+assert.equal(liveCalls.length, 1);
+assert.equal(liveCalls[0].body.goal, "Find room 302.");
+assert.equal(liveCalls[0].body.frame.mimeType, "image/jpeg");
+assert.deepEqual(liveCalls[0].body.recent, []);
+const beforeQuiet = vibrations.length;
+liveCalls[0].reply({ kind: "quiet", text: "" });
+await tick();
+assert.equal(vibrations.length, beforeQuiet, "a quiet frame gives no buzz");
+assert.equal(elements.get("#live-update").textContent, "");
+// Skip the wait between frames and answer the next one with a hazard.
+run("session.cancelWait()");
+await tick(); await tick();
+assert.equal(liveCalls.length, 2);
+liveCalls[1].reply({ kind: "hazard", text: "Stop. Chair directly ahead." });
+await new Promise((resolve) => setTimeout(resolve, 80));
+assert.equal(JSON.stringify(vibrations.at(-1)), "[60,60,60,60,60,60,60,60,60,60,60]");
+assert.equal(elements.get("#live-hazard").textContent, "Stop. Chair directly ahead.");
+// Opening Settings stops Live mode and releases the camera.
+elements.get("#open-settings").listeners.click();
+assert.equal(run("isLive()"), false);
+assert.equal(stoppedTracks.length, 1);
+assert.equal(elements.get("#live-panel").hidden, true);
+assert.equal(elements.get("#live-button").getAttribute("aria-pressed"), "false");
+elements.get("#exit-settings").listeners.click();
+elements.get("#chat-input").value = "";
+
 // The conversation cap still disables sending once reached.
 run('reset()');
 for (let i = 0; i < 20; i++) {
@@ -222,4 +274,4 @@ const count = calls.length;
 run('sendMessage("One too many", [])');
 assert.equal(calls.length, count);
 
-console.log("PASS: vibration feedback, photo queueing, multi-photo messages, settings persistence, retries, reset/cancellation, and conversation limits.");
+console.log("PASS: Live mode, vibration feedback, photo queueing, multi-photo messages, settings persistence, retries, reset/cancellation, and conversation limits.");

@@ -12,6 +12,7 @@ import server
 import gemini
 import errors
 import verify
+import live
 
 ENV = {"AI_SANDBOX_KEY": "test-secret", "SANDBOX_MODEL": "gpt-4o"}
 
@@ -262,6 +263,47 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(send.call_args.kwargs["timeout"], 30)
 
 
+class LiveModeTests(unittest.TestCase):
+    def live_payload(self, **changes):
+        return {"settings": default_settings(), "frame": image(), "goal": "Room 302",
+                "recent": ["Doorway ahead on your left."], **changes}
+
+    def test_prompt_has_rules_goal_recent_and_frame(self):
+        body = live.build_live_body(self.live_payload())
+        self.assertIn("LIVE MODE", body["messages"][0]["content"])
+        self.assertIn("device-directed navigation", body["messages"][0]["content"])
+        text, frame = body["messages"][1]["content"]
+        self.assertIn("Room 302", text["text"])
+        self.assertIn("Doorway ahead on your left.", text["text"])
+        self.assertEqual(frame["image_url"]["url"], "data:image/jpeg;base64," + image()["data"])
+        self.assertLessEqual(body["max_tokens"], 200)
+
+    def test_invalid_payloads(self):
+        for bad in [None, self.live_payload(frame=None), self.live_payload(frame={"mimeType": "image/gif", "data": ""}),
+                    self.live_payload(settings=None), self.live_payload(goal="x" * 4001),
+                    self.live_payload(recent=["a"] * 6), self.live_payload(recent=[5])]:
+            with self.subTest(bad=str(bad)[:60]), self.assertRaises(errors.APIError):
+                live.build_live_body(bad)
+
+    def test_reply_parsing(self):
+        self.assertEqual(live.parse_live_reply("QUIET"), {"kind": "quiet", "text": ""})
+        self.assertEqual(live.parse_live_reply("HAZARD: Stop. Step down ahead."), {"kind": "hazard", "text": "Stop. Step down ahead."})
+        self.assertEqual(live.parse_live_reply("say: Door on your right."), {"kind": "say", "text": "Door on your right."})
+        for odd in ["Nothing new here!", "SAY:", "", None, "HAZARD: " + "x" * 700]:
+            self.assertEqual(live.parse_live_reply(odd)["kind"], "quiet")
+
+    def test_live_endpoint_skips_second_check_and_uses_short_timeout(self):
+        seen = []
+        def fake_call(body, diagnostic=False, model=None, timeout=60):
+            seen.append((model, timeout))
+            return "HAZARD: Stop. Chair directly ahead."
+        client = server.app.test_client()
+        with patch.dict(os.environ, {**ENV, "VERIFIER_MODEL": "claude-sonnet"}), patch.object(server, "call_gemini", fake_call):
+            with client.post("/api/live", json=self.live_payload(), base_url="http://127.0.0.1:4173") as response:
+                self.assertEqual(response.get_json(), {"kind": "hazard", "text": "Stop. Chair directly ahead."})
+        self.assertEqual(seen, [(None, live.LIVE_TIMEOUT_SECONDS)])
+
+
 class PhoneModeTests(unittest.TestCase):
     def setUp(self):
         self.config = patch.dict(server.app.config, {
@@ -282,6 +324,10 @@ class PhoneModeTests(unittest.TestCase):
         with self.client.get("/haptics.js", base_url="http://127.0.0.1:4173") as response:
             self.assertEqual(response.status_code, 200)
             self.assertIn(b"export function vibrate", response.data)
+        with self.client.get("/live.js", base_url="http://127.0.0.1:4173") as response:
+            self.assertEqual(response.status_code, 200)
+        with self.client.get("/live.py", base_url="http://127.0.0.1:4173") as response:
+            self.assertEqual(response.status_code, 404)
 
     def test_other_devices_need_the_access_code(self):
         self.assertEqual(self.get("/").status_code, 403)

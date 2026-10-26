@@ -17,6 +17,7 @@ the conversation and how the system prompt is built.
 | `app.js` | Event listeners, conversation state, photo queueing, speech input/output, settings wiring, requests to Python |
 | `server.py` | Flask routes that serve the page and connect browser requests to the AI Sandbox |
 | `gemini.py` | Builds the settings-aware system prompt, formats the conversation, calls the AI Sandbox (the file keeps its original name), extracts the answer |
+| `live.py`, `live.js` | Live mode: the camera stays on and Wayfinder speaks only when something changes or there's a hazard |
 | `verify.py` | Second-AI check: a different model reviews each answer against the photos and can correct it |
 | `app_ui.js` | Page rendering (messages, pending photos, settings panel), speech synthesis, view switching |
 | `haptics.js` | Vibration feedback: the Vibration API on Android, switch-toggle haptic ticks on iPhone (iOS 18+) |
@@ -54,6 +55,12 @@ the conversation and how the system prompt is built.
   spoken aloud automatically (toggle in the main view) via speech synthesis, in addition to being
   readable by the user's own screen reader through the page's `role="log"` live region.
 
+- **Live mode.** Instead of taking photos, the user turns on Live mode and points the phone ahead.
+  Every few seconds (3, 5, 8 or 12, set in Settings) Wayfinder checks a new camera frame and decides
+  whether to speak. Most frames get no reply. Something new and useful for the goal (whatever is
+  typed in the text box, or the user's last message) gets a one- or two-sentence update and a short
+  buzz. A hazard is spoken at once, interrupting other speech, with six rapid buzzes and a red
+  banner. See [Live mode](#live-mode).
 - **Low listening load.** Wayfinder is built for someone listening while walking. Replies lead
   with the single most important thing (a hazard first), give one movement step at a time, use at
   most two numbers, and don't repeat earlier information. The page announces only the newest
@@ -263,6 +270,27 @@ the four Settings-view controls. See `gemini.py` for the exact wording sent to t
 - The Flask server runs on the local computer and checks request origins. A public deployment would
   need authentication and usage controls, and a stronger privacy review before sending photos of
   real indoor spaces (which may include other people) to a third-party model.
+
+## Live mode
+
+Live mode sends single frames, not video: the AI Sandbox takes one request at a time, and it doesn't
+list any real-time video models (services such as Gemini Live stream video, but would need a
+separate API account and privacy review). Frames are sent one after another, never overlapping, so
+an update can arrive several seconds after the camera saw something.
+
+- **Hazards come first.** The model answers each frame with `QUIET`, `SAY: …`, or `HAZARD: …`
+  (`live.py`). Anything else counts as quiet, so stray model text is never spoken. Live mode skips
+  the second-AI check, since a late warning is worse than an unchecked one, and gives up on a frame
+  after 20 seconds.
+- **Phones.** The camera needs a secure page: use the HTTPS link from `python3 server.py --phone`.
+  The phone should point forward at chest height, realistically on a lanyard or chest mount.
+  The page asks the phone to keep the screen on.
+- **Stopping.** Tap Stop Live. Live mode also stops when the screen locks or another app opens
+  (iPhones stop the camera then), when Settings, Take Photo, or Start over is used, after three
+  failed frames in a row, and after 10 minutes, to protect battery and AI Sandbox quota.
+- **Cost.** At one frame every 5 seconds, 10 minutes is about 120 AI Sandbox requests.
+- **Privacy.** The camera captures continuously, including anyone nearby. Frames are sent to the AI
+  Sandbox and not stored by Wayfinder.
 
 ## Diagnostics
 

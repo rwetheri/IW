@@ -19,6 +19,12 @@
     </header>
     <p class="tagline">Take a photo of what's around you and ask where to go. Wayfinder describes the space and helps you navigate it.</p>
 
+    <section id="live-panel" aria-label="Live mode" hidden>
+      <video id="live-video" playsinline muted autoplay aria-hidden="true"></video>
+      <p id="live-hazard" class="live-hazard"></p>
+      <p id="live-update" class="live-update"></p>
+    </section>
+
     <aside aria-label="Model and data information">
       <p id="model-status" role="status">Checking the AI Sandbox connection…</p>
       <p>Descriptions come from a model hosted through Princeton's AI Sandbox; it does not run
@@ -46,6 +52,7 @@
         <button id="take-photo" type="button">Take Photo</button>
         <button id="chat-speak" type="button" aria-pressed="false">Chat / Speak</button>
         <button id="send-button" type="submit">Send</button>
+        <button id="live-button" type="button" aria-pressed="false">Live mode</button>
       </div>
       <input id="image-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple hidden>
     </form>
@@ -111,6 +118,18 @@
       </div>
       <p id="detail-value" class="hint" role="status">Medium detail</p>
       <p class="hint">Wayfinder favors short responses at every level; this only controls how much supporting detail is included.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Live mode</legend>
+      <label class="setting-row" for="setting-live-interval">Look again every</label>
+      <select id="setting-live-interval">
+        <option value="3">3 seconds</option>
+        <option value="5">5 seconds</option>
+        <option value="8">8 seconds</option>
+        <option value="12">12 seconds</option>
+      </select>
+      <p class="hint">In Live mode the camera stays on and Wayfinder checks a new frame this often, speaking only when something changes or there's a hazard. Shorter times react faster but use more battery and AI Sandbox quota. Live mode stops on its own after 10 minutes, or when the screen locks.</p>
     </fieldset>
 
     <fieldset>
