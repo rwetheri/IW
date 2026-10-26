@@ -113,6 +113,12 @@ assert.equal(answerArticle.children.some((child) => child.textContent === "Corre
 assert.equal(JSON.stringify(vibrations.at(-1)), "[40,100,40]", "an answer gives the success pattern");
 assert.equal(elements.get("#send-button").disabled, false);
 
+// After a reply, no extra hint is announced on top of it.
+assert.equal(elements.get("#result-status").textContent, "");
+// Wayfinder isn't speaking replies (no speech in this test browser), so the log announces them.
+assert.equal(elements.get("#chat-messages").getAttribute("aria-live"), "polite");
+const firstArticle = elements.get("#chat-messages").children[0];
+
 // A text-only follow-up needs no photo.
 elements.get("#chat-input").value = "I cannot find the elevator control panel.";
 elements.get("#chat-form").listeners.submit({ preventDefault() {} });
@@ -133,6 +139,11 @@ assert.deepEqual(calls[2].body, calls[1].body);
 calls[2].reply("It's 3 feet from you on your left.");
 await tick();
 assert.equal(run("conversation.messages.length"), 4);
+// Earlier messages stay on the page untouched, so screen readers announce only new ones.
+assert.equal(elements.get("#chat-messages").children[0], firstArticle);
+assert.equal(elements.get("#chat-messages").children.length, 4);
+// An approved or unchecked answer gets no extra note.
+assert.equal(elements.get("#chat-messages").children.at(-1).children.some((child) => child.className === "verification"), false);
 
 // Starting over cancels an in-flight request and clears the conversation.
 run('sendMessage("What does the panel feel like?")');

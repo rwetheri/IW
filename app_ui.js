@@ -15,54 +15,71 @@ const pendingPhotosContainer = document.querySelector("#pending-photos");
 const speakToggle = document.querySelector("#speak-toggle");
 
 // Shown under an answer to say whether a second AI model checked it.
+// "Approved" shows nothing: the user only needs to know when something changed.
+// The note is visible, and reachable by swiping, but not announced automatically.
 const verificationNotes = {
-  approved: "Double-checked by a second AI.",
   revised: "Corrected by a second AI before you received it.",
-  unavailable: "The second AI check could not run for this answer.",
+  unavailable: "Not double-checked: the second AI was unavailable.",
 };
 
 const detailLabels = { 1: "Very low detail", 2: "Low detail", 3: "Medium detail", 4: "High detail", 5: "Very high detail" };
 
+// Only new messages are added to the page. Rebuilding the whole conversation on
+// every update made screen readers re-read earlier replies, which is exactly the
+// kind of repetition that overloads someone listening while walking.
+let renderedMessages = [];
+
 function renderMessages(messages) {
-  chatContainer.replaceChildren();
-  for (const message of messages) {
-    const article = document.createElement("article");
-    article.className = message.role;
-    const name = document.createElement("strong");
-    name.textContent = message.role === "user" ? "You" : "Wayfinder";
-    article.append(name);
-    if (message.images && message.images.length) {
-      const photoRow = document.createElement("div");
-      photoRow.className = "message-photos";
-      for (const image of message.images) {
-        const img = document.createElement("img");
-        img.src = `data:${image.mimeType};base64,${image.data}`;
-        img.alt = "Photo sent in this message";
-        photoRow.append(img);
-      }
-      article.append(photoRow);
-    }
-    if (message.text) {
-      const text = document.createElement("p");
-      text.textContent = message.text; // Display model text without treating it as HTML.
-      article.append(text);
-    }
-    if (message.role === "model" && verificationNotes[message.verification]) {
-      const note = document.createElement("p");
-      note.className = "verification";
-      note.textContent = verificationNotes[message.verification];
-      article.append(note);
-    }
-    if (message.role === "model" && message.text && "speechSynthesis" in window) {
-      const speakAgain = document.createElement("button");
-      speakAgain.type = "button";
-      speakAgain.className = "speak-again";
-      speakAgain.textContent = "Speak this again";
-      speakAgain.addEventListener("click", () => speak(message.text));
-      article.append(speakAgain);
-    }
-    chatContainer.append(article);
+  const continuesPage = renderedMessages.length <= messages.length
+    && renderedMessages.every((message, index) => message === messages[index]);
+  if (!continuesPage) {
+    chatContainer.replaceChildren();
+    renderedMessages = [];
   }
+  for (const message of messages.slice(renderedMessages.length)) {
+    chatContainer.append(renderMessage(message));
+  }
+  renderedMessages = messages.slice();
+}
+
+function renderMessage(message) {
+  const article = document.createElement("article");
+  article.className = message.role;
+  const name = document.createElement("strong");
+  name.textContent = message.role === "user" ? "You" : "Wayfinder";
+  article.append(name);
+  if (message.images && message.images.length) {
+    const photoRow = document.createElement("div");
+    photoRow.className = "message-photos";
+    for (const image of message.images) {
+      const img = document.createElement("img");
+      img.src = `data:${image.mimeType};base64,${image.data}`;
+      img.alt = "Photo sent in this message";
+      photoRow.append(img);
+    }
+    article.append(photoRow);
+  }
+  if (message.text) {
+    const text = document.createElement("p");
+    text.textContent = message.text; // Display model text without treating it as HTML.
+    article.append(text);
+  }
+  if (message.role === "model" && verificationNotes[message.verification]) {
+    const note = document.createElement("p");
+    note.className = "verification";
+    note.setAttribute("aria-live", "off");
+    note.textContent = verificationNotes[message.verification];
+    article.append(note);
+  }
+  if (message.role === "model" && message.text && "speechSynthesis" in window) {
+    const speakAgain = document.createElement("button");
+    speakAgain.type = "button";
+    speakAgain.className = "speak-again";
+    speakAgain.textContent = "Speak this again";
+    speakAgain.addEventListener("click", () => speak(message.text));
+    article.append(speakAgain);
+  }
+  return article;
 }
 
 export function renderPendingPhotos(pendingPhotos, onRemove) {
@@ -143,6 +160,16 @@ export function unlockSpeech() {
   primer.volume = 0;
   window.speechSynthesis.speak(primer);
 }
+
+// When Wayfinder speaks replies itself, the conversation log stops announcing
+// them too, so a screen-reader user doesn't hear every reply twice at once.
+// The text is still there to read by swiping.
+function syncLiveRegion() {
+  const speaking = "speechSynthesis" in window && Boolean(window.speechSynthesis) && speakToggle.checked;
+  chatContainer.setAttribute("aria-live", speaking ? "off" : "polite");
+}
+speakToggle.addEventListener("change", syncLiveRegion);
+syncLiveRegion();
 
 export function speak(text) {
   if (!("speechSynthesis" in window) || !speakToggle.checked) return;

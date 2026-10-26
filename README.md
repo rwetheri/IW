@@ -54,11 +54,17 @@ the conversation and how the system prompt is built.
   spoken aloud automatically (toggle in the main view) via speech synthesis, in addition to being
   readable by the user's own screen reader through the page's `role="log"` live region.
 
+- **Low listening load.** Wayfinder is built for someone listening while walking. Replies lead
+  with the single most important thing (a hazard first), give one movement step at a time, use at
+  most two numbers, and don't repeat earlier information. The page announces only the newest
+  reply instead of re-reading the conversation, doesn't add a hint after every answer, and when
+  "Speak Wayfinder's replies aloud" is on, the conversation log stops announcing replies so a
+  screen-reader user doesn't hear each one twice.
 - **Second-AI check.** When `VERIFIER_MODEL` is set, a different AI model reviews every answer
   before the user hears it. It sees the same photos, conversation, and settings, and looks for a
   missed hazard, left and right mixed up, invented details, or false certainty. It either approves
-  the answer or replaces it with a corrected one. A short note under each answer says whether it
-  was double-checked, corrected, or whether the check couldn't run. If the second model fails or
+  the answer or replaces it with a corrected one. A short note appears under an answer only when the
+  second AI corrected it or couldn't run; it is not read out automatically. If the second model fails or
   replies in an unexpected way, the original answer is used, so the check never blocks a reply.
 - **Vibration feedback.** A short buzz confirms each button press (Take Photo, Send, Chat / Speak,
   Retry), two short buzzes mean Wayfinder's reply has arrived, and two long buzzes mean something
