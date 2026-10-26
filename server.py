@@ -13,6 +13,7 @@ from flask import Flask, abort, redirect, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 from gemini import build_request_body, call_gemini, DEFAULT_MODEL
 from verify import verifier_model, verify_answer
+from live import LIVE_TIMEOUT_SECONDS, build_live_body, parse_live_reply
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
 
 app = Flask(__name__, static_folder=None)
@@ -34,6 +35,13 @@ def chat():
     return {"text": answer, "verification": verification}
 
 
+@app.post("/api/live")
+def live():
+    # Live mode: one camera frame in, "quiet", a short update, or a hazard warning out.
+    request_body = build_live_body(request.get_json())
+    return parse_live_reply(call_gemini(request_body, timeout=LIVE_TIMEOUT_SECONDS))
+
+
 @app.get("/api/status")
 def status():
     return {
@@ -47,7 +55,7 @@ def status():
 @app.get("/<path:filename>")
 def page(filename="index.html"):
     # Serve only public files, never keys, Python source, or Git metadata.
-    if filename not in {"index.html", "app.js", "app_helpers.js", "app_ui.js", "haptics.js", "styles.css"}:
+    if filename not in {"index.html", "app.js", "app_helpers.js", "app_ui.js", "haptics.js", "live.js", "styles.css"}:
         abort(404)
     return send_from_directory(app.root_path, filename)
 

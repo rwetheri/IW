@@ -1,6 +1,7 @@
 import { preparePhoto, validateAnswer, startRequest, loadSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
 import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, unlockSpeech, renderSettings, bindSettings, showSettingsView, showMainView } from "./app_ui.js";
 import { vibrate } from "./haptics.js";
+import { startLive, stopLive, isLive, initLiveSettings } from "./live.js";
 
 // One conversation in memory. Starting over replaces this object.
 let conversation;
@@ -10,6 +11,7 @@ let pendingPhotos = [];
 const settings = loadSettings();
 
 function reset() {
+  stopLive();
   if (conversation && conversation.request) {
     conversation.request.cancel();
   }
@@ -106,6 +108,8 @@ async function sendMessage(text, images) {
 // text and photos are currently queued together as one message.
 const imageInput = document.querySelector("#image-input");
 document.querySelector("#take-photo").addEventListener("click", () => {
+  // The phone's camera can't be used by Live mode and the photo camera at once.
+  stopLive();
   if (pendingPhotos.length >= MAX_IMAGES_PER_MESSAGE) {
     vibrate("warning");
     showStatus(`You can attach up to ${MAX_IMAGES_PER_MESSAGE} photos to one message. Send or remove one first.`);
@@ -199,6 +203,24 @@ chatForm.addEventListener("submit", (event) => {
   renderPendingPhotos(pendingPhotos, removePendingPhoto);
   sendMessage(text, images);
 });
+// --- Live mode ----------------------------------------------------------------
+// The goal Live mode works toward: whatever is typed now, or the user's latest message.
+function currentGoal() {
+  const typed = messageInput.value.trim();
+  if (typed) return typed;
+  const lastUserText = conversation.messages.filter((message) => message.role === "user" && message.text).at(-1);
+  return lastUserText ? lastUserText.text : "";
+}
+initLiveSettings();
+document.querySelector("#live-button").addEventListener("click", () => {
+  unlockSpeech();
+  if (isLive()) {
+    stopLive();
+  } else {
+    startLive(() => settings, currentGoal);
+  }
+});
+
 retryControl.addEventListener("click", () => {
   vibrate("tap");
   unlockSpeech();
@@ -212,7 +234,10 @@ document.querySelector("#new-observation").addEventListener("click", reset);
 // disabled — see updateNavigationGate() in app_ui.js — until one is picked.
 renderSettings(settings);
 bindSettings(settings);
-document.querySelector("#open-settings").addEventListener("click", () => showSettingsView(settings));
+document.querySelector("#open-settings").addEventListener("click", () => {
+  stopLive();
+  showSettingsView(settings);
+});
 document.querySelector("#exit-settings").addEventListener("click", showMainView);
 if (!settings.navigationMode) {
   showSettingsView(settings);
