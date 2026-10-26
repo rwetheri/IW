@@ -64,6 +64,9 @@ class PromptTests(unittest.TestCase):
         self.assertIn("device-directed navigation", prompt)
         self.assertIn("user-directed navigation", gemini.build_system_prompt({**default_settings(), "navigationMode": "user"}))
         self.assertIn("has not chosen a navigation style", gemini.build_system_prompt({**default_settings(), "navigationMode": None}))
+        for level in range(1, 6):
+            self.assertIn("at most one movement step at a time",
+                          gemini.build_system_prompt({**default_settings(), "detailLevel": level}))
 
     def test_validation(self):
         variants = [

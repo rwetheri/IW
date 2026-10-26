@@ -67,6 +67,19 @@ OBSTACLE_DESCRIPTIONS = {
 }
 
 
+# Applies at every detail level: the user is listening while moving, often while
+# also using a cane or guide dog and paying attention to sound around them.
+LISTENING_LOAD_RULES = (
+    "Keep the user's mental load low; they are listening while walking and paying attention to "
+    "their surroundings. Say the single most important thing first: a hazard if there is one, "
+    "otherwise the next thing to do or know. Give at most one movement step at a time, then let "
+    "the user act and check back, instead of a chain of several turns. Use at most two numbers "
+    "(such as distances) in a reply. Don't repeat what you already told the user unless it has "
+    "changed or they asked. Don't list everything in view; mention only what affects their path "
+    "or goal. End without filler such as offers of more help."
+)
+
+
 def build_system_prompt(settings):
     """Turn the user's settings into additional instructions for this request."""
     parts = [BASE_PROMPT]
@@ -115,6 +128,8 @@ def build_system_prompt(settings):
             "rather than issuing commands, and if it comes up naturally, mention they can pick "
             "User Directed or Device Directed navigation in Settings."
         )
+
+    parts.append(LISTENING_LOAD_RULES)
 
     detail_level = settings.get("detailLevel")
     parts.append(DETAIL_INSTRUCTIONS.get(detail_level, DETAIL_INSTRUCTIONS[3]))

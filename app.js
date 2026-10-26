@@ -77,10 +77,12 @@ async function sendMessage(text, images) {
     }
     // Push the answer to the conversation.
     activeConversation.messages.push({ role: "model", text: answer, verification: data.verification });
+    // After a reply, say nothing more: the reply itself is what the user needs.
+    // (Repeating "take a photo or ask a follow-up" after every answer adds noise.)
     if (activeConversation.messages.length >= MAX_CONVERSATION_MESSAGES) {
       showStatus("Start over to begin another conversation.");
     } else {
-      showStatus("Take a photo, ask a follow-up, or say what you disagree with.");
+      showStatus("");
     }
     vibrate("success");
     speak(answer);
@@ -153,7 +155,7 @@ if (SpeechRecognitionClass) {
   recognizer.addEventListener("end", () => {
     listening = false;
     chatSpeakButton.setAttribute("aria-pressed", "false");
-    showStatus("Take a photo, ask a follow-up, or say what you disagree with.");
+    showStatus("");
   });
   recognizer.addEventListener("error", () => {
     vibrate("warning");
