@@ -4,7 +4,8 @@ export const MAX_CONVERSATION_MESSAGES = 40;
 export const MAX_IMAGES_PER_MESSAGE = 4;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 const MAX_IMAGE_DIMENSION = 1600;
-const REQUEST_TIMEOUT_MS = 75000;
+// Long enough for the answer (up to 60 s) plus the second-AI check (up to 30 s).
+const REQUEST_TIMEOUT_MS = 100000;
 const SUPPORTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const SETTINGS_STORAGE_KEY = "wayfinder-settings";
 

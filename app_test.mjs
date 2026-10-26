@@ -41,11 +41,11 @@ const context = vm.createContext({
     querySelectorAll: () => [], createElement: makeElement,
   },
   fetch: (url, options) => {
-    if (url === "/api/status") return Promise.resolve({ ok: true, json: async () => ({ configured: true, model: "test-model" }) });
+    if (url === "/api/status") return Promise.resolve({ ok: true, json: async () => ({ configured: true, model: "test-model", verifierModel: null }) });
     assert.equal(url, "/api/chat");
     return new Promise((resolve) => calls.push({
       body: JSON.parse(options.body), signal: options.signal,
-      reply(text, ok = true) { resolve({ ok, json: async () => (ok ? { text } : { error: text }) }); },
+      reply(text, ok = true, verification = "off") { resolve({ ok, json: async () => (ok ? { text, verification } : { error: text }) }); },
     }));
   },
 });
@@ -105,8 +105,11 @@ assert.equal(elements.get("#result-status").scrolled, true);
 assert.equal(elements.get("#model-status").textContent, "Model: test-model. API key configured.");
 assert.equal(elements.get("#send-button").disabled, true);
 assert.equal(JSON.stringify(vibrations.at(-1)), "[15]", "Send gives a short tap");
-calls[0].reply("You're facing room 108. There's an elevator about 13 feet ahead on your right.");
+calls[0].reply("You're facing room 108. There's an elevator about 13 feet ahead on your right.", true, "revised");
 await tick();
+// The second-AI note is shown with the answer but never sent back to the server.
+const answerArticle = elements.get("#chat-messages").children.at(-1);
+assert.equal(answerArticle.children.some((child) => child.textContent === "Corrected by a second AI before you received it."), true);
 assert.equal(JSON.stringify(vibrations.at(-1)), "[40,100,40]", "an answer gives the success pattern");
 assert.equal(elements.get("#send-button").disabled, false);
 
@@ -117,6 +120,7 @@ assert.equal(calls.length, 2);
 assert.equal(calls[1].body.messages.length, 3);
 assert.equal(calls[1].body.messages[1].role, "model");
 assert.equal(calls[1].body.messages[2].images.length, 0);
+assert.equal("verification" in calls[1].body.messages[1], false);
 calls[1].reply("Quota reached", false);
 await tick();
 assert.equal(JSON.stringify(vibrations.at(-1)), "[400,150,400]", "an error gives the warning pattern");

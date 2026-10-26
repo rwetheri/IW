@@ -17,6 +17,7 @@ the conversation and how the system prompt is built.
 | `app.js` | Event listeners, conversation state, photo queueing, speech input/output, settings wiring, requests to Python |
 | `server.py` | Flask routes that serve the page and connect browser requests to the AI Sandbox |
 | `gemini.py` | Builds the settings-aware system prompt, formats the conversation, calls the AI Sandbox (the file keeps its original name), extracts the answer |
+| `verify.py` | Second-AI check: a different model reviews each answer against the photos and can correct it |
 | `app_ui.js` | Page rendering (messages, pending photos, settings panel), speech synthesis, view switching |
 | `haptics.js` | Vibration feedback: the Vibration API on Android, switch-toggle haptic ticks on iPhone (iOS 18+) |
 | `app_helpers.js` | Image resizing/encoding, settings load/save, timeouts, cancellation, response checks |
@@ -53,6 +54,12 @@ the conversation and how the system prompt is built.
   spoken aloud automatically (toggle in the main view) via speech synthesis, in addition to being
   readable by the user's own screen reader through the page's `role="log"` live region.
 
+- **Second-AI check.** When `VERIFIER_MODEL` is set, a different AI model reviews every answer
+  before the user hears it. It sees the same photos, conversation, and settings, and looks for a
+  missed hazard, left and right mixed up, invented details, or false certainty. It either approves
+  the answer or replaces it with a corrected one. A short note under each answer says whether it
+  was double-checked, corrected, or whether the check couldn't run. If the second model fails or
+  replies in an unexpected way, the original answer is used, so the check never blocks a reply.
 - **Vibration feedback.** A short buzz confirms each button press (Take Photo, Send, Chat / Speak,
   Retry), two short buzzes mean Wayfinder's reply has arrived, and two long buzzes mean something
   went wrong. It can be turned off under Settings → Vibration; the choice is stored on the device and
@@ -78,6 +85,8 @@ never committed:
 ```properties
 AI_SANDBOX_KEY=your-key-here
 SANDBOX_MODEL=gpt-4o
+# Optional: a different model that double-checks every answer
+VERIFIER_MODEL=a-different-model-your-key-can-use
 ```
 
 Start the server and open **http://127.0.0.1:4173**:
@@ -90,6 +99,8 @@ python3 server.py
 | --- | --- | --- |
 | `AI_SANDBOX_KEY` | Authenticates requests to the AI Sandbox (sent in the `x-portkey-api-key` header, never to the browser) | Required |
 | `SANDBOX_MODEL` | Model to call | `gpt-4o` |
+| `VERIFIER_MODEL` | A second, different model that reviews each answer. Must differ from `SANDBOX_MODEL`; leave unset or `off` to skip the check | Off |
+| `VERIFIER_TIMEOUT` | Seconds to wait for the second model before using the original answer | `30` |
 | `SANDBOX_ENDPOINT` | AI Sandbox gateway URL | `https://api.portkey.ai/v1` |
 | `SANDBOX_API_STYLE` | `portkey`, or `azure` for the older `/openai/deployments/...` format | detected from the endpoint |
 | `SANDBOX_API_VERSION` | API version, used only with the `azure` style | `2025-03-01-preview` |
@@ -169,7 +180,8 @@ User takes photo(s) and/or types or speaks a message
   -> gemini.py: build_request_body(payload)
   -> gemini.py: call_gemini(request_body)
   -> the AI Sandbox generates an answer
-  -> server.py returns {"text": answer}
+  -> verify.py: verify_answer(payload, answer)   (VERIFIER_MODEL reviews it; approves or corrects)
+  -> server.py returns {"text": answer, "verification": "approved" | "revised" | "unavailable" | "off"}
   -> app.js stores the answer
   -> app_ui.js displays it and (optionally) speaks it aloud
 ```
@@ -200,8 +212,9 @@ the next message without restarting the server.
 def chat():
     payload = request.get_json()
     request_body = build_request_body(payload)
-    answer = call_gemini(request_body)
-    return {"text": answer}
+    draft = call_gemini(request_body)
+    answer, verification = verify_answer(payload, draft)
+    return {"text": answer, "verification": verification}
 ```
 
 The server also provides:
@@ -230,13 +243,14 @@ the four Settings-view controls. See `gemini.py` for the exact wording sent to t
   resizes them to at most 1,600 pixels on the longest edge and re-encodes them as JPEG, removing
   original EXIF metadata.
 - Each message sends its photos, the settings, and the full conversation to the AI Sandbox,
-  under Princeton's terms for that service.
+  under Princeton's terms for that service. With `VERIFIER_MODEL` set, they are sent a second time
+  to that model, which also roughly doubles AI Sandbox usage and adds a few seconds per answer.
 - Wayfinder keeps the conversation in tab memory. Refreshing or starting over clears it. Settings
   persist in `localStorage` on the device, not on the backend.
 - A conversation permits 20 messages, with up to 4,000 characters per user message and 24 photos
   total. Browser limits and server checks must remain consistent when edited.
-- The backend uses a 60-second network timeout for AI Sandbox requests; the browser cancels its request
-  after 75 seconds.
+- The backend uses a 60-second network timeout for AI Sandbox requests and 30 seconds for the
+  second check; the browser cancels its request after 100 seconds.
 - Descriptions are generated from a photo, not verified survey data. They can be wrong or miss
   something out of frame; treat them as a supplement to a cane, guide dog, or other mobility aid,
   not a replacement.

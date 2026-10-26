@@ -14,6 +14,13 @@ const chatContainer = document.querySelector("#chat-messages");
 const pendingPhotosContainer = document.querySelector("#pending-photos");
 const speakToggle = document.querySelector("#speak-toggle");
 
+// Shown under an answer to say whether a second AI model checked it.
+const verificationNotes = {
+  approved: "Double-checked by a second AI.",
+  revised: "Corrected by a second AI before you received it.",
+  unavailable: "The second AI check could not run for this answer.",
+};
+
 const detailLabels = { 1: "Very low detail", 2: "Low detail", 3: "Medium detail", 4: "High detail", 5: "Very high detail" };
 
 function renderMessages(messages) {
@@ -39,6 +46,12 @@ function renderMessages(messages) {
       const text = document.createElement("p");
       text.textContent = message.text; // Display model text without treating it as HTML.
       article.append(text);
+    }
+    if (message.role === "model" && verificationNotes[message.verification]) {
+      const note = document.createElement("p");
+      note.className = "verification";
+      note.textContent = verificationNotes[message.verification];
+      article.append(note);
     }
     if (message.role === "model" && message.text && "speechSynthesis" in window) {
       const speakAgain = document.createElement("button");
@@ -81,7 +94,8 @@ export function showModel(config) {
   if (config.configured) {
     keyStatus = "API key configured.";
   }
-  label.textContent = `Model: ${config.model}. ${keyStatus}`;
+  const checkStatus = config.verifierModel ? ` Answers are double-checked by ${config.verifierModel}.` : "";
+  label.textContent = `Model: ${config.model}. ${keyStatus}${checkStatus}`;
 }
 
 export function updatePage(conversation) {

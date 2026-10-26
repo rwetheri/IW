@@ -12,6 +12,7 @@ load_dotenv()
 from flask import Flask, abort, redirect, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 from gemini import build_request_body, call_gemini, DEFAULT_MODEL
+from verify import verifier_model, verify_answer
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
 
 app = Flask(__name__, static_folder=None)
@@ -27,8 +28,10 @@ ACCESS_COOKIE = "wayfinder_access"
 def chat():
     payload = request.get_json()
     request_body = build_request_body(payload)
-    answer = call_gemini(request_body)
-    return {"text": answer}
+    draft = call_gemini(request_body)
+    # A different AI model double-checks the answer (when VERIFIER_MODEL is set).
+    answer, verification = verify_answer(payload, draft)
+    return {"text": answer, "verification": verification}
 
 
 @app.get("/api/status")
@@ -36,6 +39,7 @@ def status():
     return {
         "configured": bool(os.environ.get("AI_SANDBOX_KEY", "").strip()),
         "model": os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL,
+        "verifierModel": verifier_model(),
     }
 
 
@@ -88,6 +92,18 @@ app.register_error_handler(APIError, model_error)
 app.register_error_handler(HTTPException, request_error)
 
 
+def print_models():
+    primary = os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    print("AI Sandbox model:", primary)
+    checker = verifier_model()
+    if checker:
+        print("Second-check model:", checker)
+    elif os.environ.get("VERIFIER_MODEL", "").strip() == primary:
+        print("Second check is off: VERIFIER_MODEL must be a different model from SANDBOX_MODEL.")
+    else:
+        print("Second check is off. Set VERIFIER_MODEL in .env to have a different AI double-check answers.")
+
+
 def lan_address():
     """This computer's address on the local network (no traffic is actually sent)."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
@@ -123,7 +139,7 @@ def run_phone_mode(port, use_https):
     scheme = "https" if ssl_context else "http"
     url = f"{scheme}://{address}:{port}/?code={app.config['ACCESS_CODE']}"
 
-    print("AI Sandbox model:", os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL))
+    print_models()
     print("\nPhone mode. On a phone connected to the same Wi-Fi, open:\n\n   ", url, "\n")
     print_qr(url)
     if ssl_context == "adhoc":
@@ -142,6 +158,6 @@ if __name__ == "__main__":
         from diagnostics import run_cli
         run_cli(call_gemini, APIError)
     else:
-        print("AI Sandbox model:", os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL))
+        print_models()
         print("To use Wayfinder from a phone, run: python3 server.py --phone")
         app.run(host="127.0.0.1", port=port)

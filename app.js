@@ -60,7 +60,11 @@ async function sendMessage(text, images) {
     const response = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: activeConversation.messages, settings }),
+      // Send only what the server needs; the second-check note stays in the browser.
+      body: JSON.stringify({
+        messages: activeConversation.messages.map(({ role, text, images }) => (images ? { role, text, images } : { role, text })),
+        settings,
+      }),
       signal: activeConversation.request.signal,
     });
     // Read the backend response and retain the answer in our conversation.
@@ -72,7 +76,7 @@ async function sendMessage(text, images) {
       return;
     }
     // Push the answer to the conversation.
-    activeConversation.messages.push({ role: "model", text: answer });
+    activeConversation.messages.push({ role: "model", text: answer, verification: data.verification });
     if (activeConversation.messages.length >= MAX_CONVERSATION_MESSAGES) {
       showStatus("Start over to begin another conversation.");
     } else {
