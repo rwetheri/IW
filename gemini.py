@@ -167,10 +167,13 @@ def sandbox_target(model):
     return f"{endpoint}/chat/completions", "x-portkey-api-key", True
 
 
-def call_gemini(request_body, diagnostic=False):
-    """Authenticate, send one chat-completions request, and return the answer text."""
+def call_gemini(request_body, diagnostic=False, model=None, timeout=SANDBOX_TIMEOUT_SECONDS):
+    """Authenticate, send one chat-completions request, and return the answer text.
+
+    model defaults to SANDBOX_MODEL; verify.py passes a different one for the second check.
+    """
     key = os.environ.get("AI_SANDBOX_KEY", "").strip()
-    model = os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    model = model or os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
     validate_settings(key, model)
     url, key_header, model_in_body = sandbox_target(model)
     body = {**request_body, "model": model} if model_in_body else request_body
@@ -187,7 +190,7 @@ def call_gemini(request_body, diagnostic=False):
         method="POST",
     )
     try:
-        with http.urlopen(api_request, timeout=SANDBOX_TIMEOUT_SECONDS) as response:
+        with http.urlopen(api_request, timeout=timeout) as response:
             result = json.load(response)
     except (error.URLError, OSError, ValueError) as exc:
         raise sandbox_request_error(exc, key, model, diagnostic=diagnostic) from None

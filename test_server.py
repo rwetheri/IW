@@ -11,6 +11,7 @@ from urllib import error
 import server
 import gemini
 import errors
+import verify
 
 ENV = {"AI_SANDBOX_KEY": "test-secret", "SANDBOX_MODEL": "gpt-4o"}
 
@@ -171,14 +172,16 @@ class HTTPTests(unittest.TestCase):
         with patch.dict(os.environ, ENV):
             status, body = self.fetch("/api/status")
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), {"configured": True, "model": "gpt-4o"})
+        self.assertEqual(json.loads(body), {"configured": True, "model": "gpt-4o", "verifierModel": None})
+        with patch.dict(os.environ, {**ENV, "VERIFIER_MODEL": "claude-sonnet"}):
+            self.assertEqual(json.loads(self.fetch("/api/status")[1])["verifierModel"], "claude-sonnet")
         self.assertNotIn(b"test-secret", body)
 
     def test_chat_endpoint(self):
         with patch.object(server, "call_gemini", return_value="A step down about four feet ahead.") as call:
             status, body = self.fetch("/api/chat", json.dumps(payload()).encode(), {"Content-Type": "application/json"})
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), {"text": "A step down about four feet ahead."})
+        self.assertEqual(json.loads(body), {"text": "A step down about four feet ahead.", "verification": "off"})
         self.assertEqual(call.call_args.args[0]["messages"][0]["role"], "system")
 
     def test_rejected_http_requests(self):
@@ -188,6 +191,72 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.fetch("/api/chat", b"broken", {"Content-Type": "application/json"})[0], 400)
         self.assertEqual(self.fetch("/api/chat", b"{}", {"Content-Type": "application/json", "Origin": "https://evil.example"})[0], 403)
         self.assertEqual(self.fetch("/api/status", headers={"Host": "evil.example"})[0], 400)
+
+
+class VerificationTests(unittest.TestCase):
+    env = {**ENV, "VERIFIER_MODEL": "claude-sonnet"}
+
+    def reviewer(self, reply=None, failure=None):
+        calls = []
+        def call(body, model=None, timeout=None):
+            calls.append({"body": body, "model": model, "timeout": timeout})
+            if failure:
+                raise failure
+            return reply
+        return call, calls
+
+    def test_off_without_a_different_model(self):
+        call, calls = self.reviewer("REVISED: nope")
+        for env in [ENV, {**ENV, "VERIFIER_MODEL": "gpt-4o"}, {**ENV, "VERIFIER_MODEL": "off"}]:
+            with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
+                self.assertEqual(verify.verify_answer(payload(), "Door ahead.", call), ("Door ahead.", "off"))
+        self.assertEqual(calls, [])
+
+    def test_reviewer_sees_photos_rules_and_draft(self):
+        call, calls = self.reviewer("APPROVED")
+        with patch.dict(os.environ, self.env):
+            self.assertEqual(verify.verify_answer(payload(), "Door ahead.", call), ("Door ahead.", "approved"))
+        messages = calls[0]["body"]["messages"]
+        self.assertEqual(calls[0]["model"], "claude-sonnet")
+        self.assertEqual(calls[0]["timeout"], 30)
+        self.assertIn("safety reviewer", messages[0]["content"])
+        self.assertIn("device-directed navigation", messages[0]["content"])  # the user's settings
+        self.assertEqual(messages[1]["content"][0]["type"], "image_url")
+        self.assertTrue(messages[-1]["content"][0]["text"].endswith("Door ahead."))
+
+    def test_revision_replaces_the_draft(self):
+        call, _ = self.reviewer("REVISED: Stop. There is a step down right in front of you.")
+        with patch.dict(os.environ, self.env):
+            self.assertEqual(verify.verify_answer(payload(), "Walk forward.", call),
+                             ("Stop. There is a step down right in front of you.", "revised"))
+
+    def test_failures_and_odd_replies_keep_the_draft(self):
+        for reply, failure in [(None, errors.APIError(504, "timed out")), ("Looks fine to me!", None),
+                               ("REVISED:", None), ("", None)]:
+            call, _ = self.reviewer(reply, failure)
+            with self.subTest(reply=reply), patch.dict(os.environ, self.env):
+                self.assertEqual(verify.verify_answer(payload(), "Walk forward.", call), ("Walk forward.", "unavailable"))
+
+    def test_chat_endpoint_uses_the_second_model(self):
+        answers = iter(["Walk forward.", "REVISED: Stop. Chair directly ahead."])
+        models = []
+        def fake_call(body, diagnostic=False, model=None, timeout=60):
+            models.append(model)
+            return next(answers)
+        client = server.app.test_client()
+        with patch.dict(os.environ, self.env), patch.object(server, "call_gemini", fake_call), \
+             patch.object(verify, "call_gemini", fake_call):
+            with client.post("/api/chat", json=payload(), base_url="http://127.0.0.1:4173") as response:
+                data = response.get_json()
+        self.assertEqual(data, {"text": "Stop. Chair directly ahead.", "verification": "revised"})
+        self.assertEqual(models, [None, "claude-sonnet"])
+
+    def test_model_override_is_sent(self):
+        response = {"choices": [{"finish_reason": "stop", "message": {"content": "APPROVED"}}]}
+        with patch.dict(os.environ, ENV), patch.object(gemini.http, "urlopen", return_value=reply(response)) as send:
+            gemini.call_gemini({"messages": []}, model="claude-sonnet", timeout=30)
+        self.assertEqual(json.loads(send.call_args.args[0].data)["model"], "claude-sonnet")
+        self.assertEqual(send.call_args.kwargs["timeout"], 30)
 
 
 class PhoneModeTests(unittest.TestCase):
