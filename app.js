@@ -1,5 +1,6 @@
 import { preparePhoto, validateAnswer, startRequest, loadSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
-import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, renderSettings, bindSettings, showSettingsView, showMainView } from "./app_ui.js";
+import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, unlockSpeech, renderSettings, bindSettings, showSettingsView, showMainView } from "./app_ui.js";
+import { vibrate } from "./haptics.js";
 
 // One conversation in memory. Starting over replaces this object.
 let conversation;
@@ -77,9 +78,11 @@ async function sendMessage(text, images) {
     } else {
       showStatus("Take a photo, ask a follow-up, or say what you disagree with.");
     }
+    vibrate("success");
     speak(answer);
   } catch (error) {
     if (activeConversation === conversation) {
+      vibrate("warning");
       showError(error);
     }
   } finally {
@@ -98,6 +101,7 @@ async function sendMessage(text, images) {
 const imageInput = document.querySelector("#image-input");
 document.querySelector("#take-photo").addEventListener("click", () => {
   if (pendingPhotos.length >= MAX_IMAGES_PER_MESSAGE) {
+    vibrate("warning");
     showStatus(`You can attach up to ${MAX_IMAGES_PER_MESSAGE} photos to one message. Send or remove one first.`);
     return;
   }
@@ -106,13 +110,20 @@ document.querySelector("#take-photo").addEventListener("click", () => {
 imageInput.addEventListener("change", async () => {
   const files = Array.from(imageInput.files || []).slice(0, MAX_IMAGES_PER_MESSAGE - pendingPhotos.length);
   imageInput.value = "";
+  let added = 0;
   for (const file of files) {
     try {
       const prepared = await preparePhoto(file);
       pendingPhotos.push(prepared);
+      added += 1;
     } catch (error) {
+      vibrate("warning");
       showError(error);
     }
+  }
+  if (added > 0) {
+    vibrate("tap");
+    showStatus(`${pendingPhotos.length} photo${pendingPhotos.length === 1 ? "" : "s"} ready to send.`);
   }
   renderPendingPhotos(pendingPhotos, removePendingPhoto);
 });
@@ -141,6 +152,7 @@ if (SpeechRecognitionClass) {
     showStatus("Take a photo, ask a follow-up, or say what you disagree with.");
   });
   recognizer.addEventListener("error", () => {
+    vibrate("warning");
     listening = false;
     chatSpeakButton.setAttribute("aria-pressed", "false");
   });
@@ -152,6 +164,7 @@ chatSpeakButton.addEventListener("click", () => {
     messageInput.focus();
     return;
   }
+  vibrate("tap");
   if (listening) {
     recognizer.stop();
     return;
@@ -170,12 +183,21 @@ chatForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const text = messageInput.value;
   const images = pendingPhotos.map((entry) => entry.photo);
+  if (text.trim() || images.length) {
+    vibrate("tap");
+  }
+  // iPhones only allow speech after a tap; this tap lets the reply be spoken later.
+  unlockSpeech();
   messageInput.value = "";
   pendingPhotos = [];
   renderPendingPhotos(pendingPhotos, removePendingPhoto);
   sendMessage(text, images);
 });
-retryControl.addEventListener("click", () => sendMessage());
+retryControl.addEventListener("click", () => {
+  vibrate("tap");
+  unlockSpeech();
+  sendMessage();
+});
 document.querySelector("#new-observation").addEventListener("click", reset);
 
 // --- Settings view ------------------------------------------------------------

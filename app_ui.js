@@ -1,5 +1,6 @@
 // Page details: students can read this after the conversation flow in app.js.
 import { describeError, MAX_CONVERSATION_MESSAGES, saveSettings } from "./app_helpers.js";
+import { hapticsSupported, hapticsEnabled, setHapticsEnabled, vibrate } from "./haptics.js";
 
 // 1. Find the HTML elements we will update.
 const mainView = document.querySelector("#main-view");
@@ -73,7 +74,7 @@ export function renderPendingPhotos(pendingPhotos, onRemove) {
 export function showModel(config) {
   const label = document.querySelector("#model-status");
   if (!config) {
-    label.textContent = "Start the server with python3 server.py, then open http://127.0.0.1:4173.";
+    label.textContent = "Cannot reach the Wayfinder server. Make sure python3 server.py is running and this page's address matches the one it printed.";
     return;
   }
   let keyStatus = "Server needs AI_SANDBOX_KEY in .env.";
@@ -117,6 +118,18 @@ export function clearPage() {
 // because messages are in a role="log" aria-live region), Wayfinder can also
 // speak replies directly, for users who aren't running separate screen-reader
 // software. This is a plain convenience: it never blocks or replaces the text.
+// iPhones block speech that isn't started by a tap. Speaking an empty utterance
+// during a tap (Send or Retry) unlocks speech, so the reply that arrives
+// seconds later can be read aloud.
+let speechUnlocked = false;
+export function unlockSpeech() {
+  if (speechUnlocked || !("speechSynthesis" in window) || !speakToggle.checked) return;
+  speechUnlocked = true;
+  const primer = new SpeechSynthesisUtterance("");
+  primer.volume = 0;
+  window.speechSynthesis.speak(primer);
+}
+
 export function speak(text) {
   if (!("speechSynthesis" in window) || !speakToggle.checked) return;
   window.speechSynthesis.cancel();
@@ -135,6 +148,8 @@ const navRequiredNotice = document.querySelector("#nav-mode-required");
 const exitSettingsButton = document.querySelector("#exit-settings");
 const detailInput = document.querySelector("#setting-detail");
 const detailValueLabel = document.querySelector("#detail-value");
+const hapticsInput = document.querySelector("#setting-haptics");
+const hapticsNote = document.querySelector("#haptics-unsupported");
 
 // A navigation style is required before the user can leave Settings the first
 // time; this just reflects that requirement in the two elements that show it.
@@ -153,6 +168,9 @@ export function renderSettings(settings) {
   navDeviceInput.checked = settings.navigationMode === "device";
   detailInput.value = String(settings.detailLevel);
   detailValueLabel.textContent = detailLabels[settings.detailLevel];
+  hapticsInput.checked = hapticsEnabled();
+  hapticsInput.disabled = !hapticsSupported();
+  hapticsNote.hidden = hapticsSupported();
   updateNavigationGate(settings);
 }
 
@@ -189,6 +207,11 @@ export function bindSettings(settings) {
       saveSettings(settings);
       updateNavigationGate(settings);
     }
+  });
+  // Vibration is a device preference, stored on its own rather than sent to the server.
+  hapticsInput.addEventListener("change", () => {
+    setHapticsEnabled(hapticsInput.checked);
+    vibrate("tap"); // lets the user feel the setting take effect
   });
   detailInput.addEventListener("input", () => {
     settings.detailLevel = Number(detailInput.value);

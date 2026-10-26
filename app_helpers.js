@@ -89,7 +89,7 @@ export function describeError(error) {
     return "The request timed out. Please retry.";
   }
   if (error instanceof TypeError || error instanceof SyntaxError) {
-    return "Cannot reach the backend. Run python3 server.py and open http://127.0.0.1:4173.";
+    return "Cannot reach the Wayfinder server. Check that python3 server.py is still running and that your phone is on the same Wi-Fi network.";
   }
   return error.message;
 }
