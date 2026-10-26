@@ -107,7 +107,7 @@ assert.equal(elements.get("#send-button").disabled, true);
 assert.equal(JSON.stringify(vibrations.at(-1)), "[15]", "Send gives a short tap");
 calls[0].reply("You're facing room 108. There's an elevator about 13 feet ahead on your right.");
 await tick();
-assert.equal(JSON.stringify(vibrations.at(-1)), "[40,80,40]", "an answer gives the success pattern");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[40,100,40]", "an answer gives the success pattern");
 assert.equal(elements.get("#send-button").disabled, false);
 
 // A text-only follow-up needs no photo.
@@ -119,7 +119,7 @@ assert.equal(calls[1].body.messages[1].role, "model");
 assert.equal(calls[1].body.messages[2].images.length, 0);
 calls[1].reply("Quota reached", false);
 await tick();
-assert.equal(JSON.stringify(vibrations.at(-1)), "[80,80,80,80,80]", "an error gives the warning pattern");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[400,150,400]", "an error gives the warning pattern");
 assert.equal(elements.get("#retry-button").hidden, false);
 assert.equal(elements.get("#chat-error").hidden, false);
 
@@ -189,6 +189,10 @@ assert.equal("haptics" in run("settings"), false);
 elements.get("#setting-haptics").checked = true;
 elements.get("#setting-haptics").listeners.change();
 assert.equal(run('vibrate("tap")'), true);
+
+// On iPhone, a short buzz is one tick and a long buzz is a run of ticks.
+assert.equal(JSON.stringify(run("tickTimes(PATTERNS.success)")), "[0,140]");
+assert.equal(JSON.stringify(run("tickTimes(PATTERNS.warning)")), "[0,40,80,120,160,200,240,280,320,360,550,590,630,670,710,750,790,830,870,910]");
 
 // The conversation cap still disables sending once reached.
 run('reset()');
