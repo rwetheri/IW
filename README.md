@@ -157,8 +157,8 @@ into Safari or Chrome. The phone and the computer must be on the same network.
 
 - **Access code.** In phone mode, anything on the network could reach the server and spend your AI
   Sandbox key, so other devices must open the printed link once. The code is then remembered in a
-  cookie for 30 days. A new code is generated every time the server starts, unless you set
-  `WAYFINDER_ACCESS_CODE`. The computer itself never needs the code.
+  cookie for 30 days. The code is saved in `.wayfinder-access-code` (not committed), so it stays the same
+  when you restart the server; delete that file to make a new one, or set `WAYFINDER_ACCESS_CODE`. The computer itself never needs the code.
 - **HTTPS.** Speech input needs a secure (HTTPS) page, so phone mode uses a self-signed certificate
   by default. The phone will warn that the connection isn't private the first time. On iPhone,
   tap **Show Details**, then **visit this website**; on Android, tap **Advanced**, then **Proceed**.

@@ -376,6 +376,14 @@ class PhoneModeTests(unittest.TestCase):
         self.assertEqual(self.get("/").status_code, 200)
         self.assertEqual(self.get("/api/status").status_code, 200)
 
+    def test_access_code_is_reused_across_restarts(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            with patch.object(server, "ACCESS_CODE_FILE", os.path.join(folder, "code")):
+                first = server.saved_access_code()
+                self.assertTrue(first)
+                self.assertEqual(server.saved_access_code(), first)
+
     def test_the_computer_itself_needs_no_code(self):
         self.assertEqual(self.get("/", remote="127.0.0.1", host="127.0.0.1:4173").status_code, 200)
 
