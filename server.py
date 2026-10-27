@@ -13,7 +13,7 @@ from flask import Flask, abort, redirect, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 from gemini import build_request_body, call_gemini, DEFAULT_MODEL
 from verify import verifier_model, verify_answer
-from live import LIVE_TIMEOUT_SECONDS, build_live_body, parse_live_reply
+from live import LIVE_TIMEOUT_SECONDS, build_live_body, is_repeat, parse_live_reply
 from directions import split_direction
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
 
@@ -50,8 +50,13 @@ def chat():
 @app.post("/api/live")
 def live():
     # Live mode: one camera frame in, "quiet", a short update, or a hazard warning out.
-    request_body = build_live_body(request.get_json())
-    return parse_live_reply(call_gemini(request_body, timeout=LIVE_TIMEOUT_SECONDS))
+    payload = request.get_json()
+    request_body = build_live_body(payload)
+    result = parse_live_reply(call_gemini(request_body, timeout=LIVE_TIMEOUT_SECONDS))
+    # Drop updates that only restate a recent one. Hazards are always passed on.
+    if result["kind"] == "say" and is_repeat(result["text"], payload.get("recent", [])):
+        return {"kind": "quiet", "text": "", "direction": "none"}
+    return result
 
 
 @app.get("/api/status")
