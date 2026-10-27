@@ -31,9 +31,13 @@ Do not change the draft for style, wording, or minor detail. Do not make it long
 a missing hazard. Write any correction the way Wayfinder must: plain, speakable sentences with no \
 formatting, following the same rules.
 
+The draft ends with a DIRECTION line that becomes a vibration on the user's phone. Check it too: \
+it must match the direction the answer gives, and be "stop" if the answer warns about an \
+immediate hazard. A wrong DIRECTION line alone is a reason to revise.
+
 Reply in exactly one of these two forms and nothing else:
 APPROVED
-REVISED: <the complete corrected answer to give the user instead>
+REVISED: <the complete corrected answer to give the user instead, ending with its DIRECTION line>
 
 The Wayfinder rules the draft had to follow:
 
