@@ -40,7 +40,7 @@ const fakeWindow = { SpeechRecognition: undefined, webkitSpeechRecognition: unde
 const context = vm.createContext({
   console, AbortController, setTimeout, clearTimeout, structuredClone,
   window: fakeWindow, localStorage, navigator,
-  URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
+  URL,
   createImageBitmap: async () => ({ width: 2000, height: 1000, close() {} }),
   document: {
     querySelector(id) { if (!elements.has(id)) elements.set(id, makeElement()); return elements.get(id); },
@@ -352,4 +352,37 @@ const count = calls.length;
 run('sendMessage("One too many", [])');
 assert.equal(calls.length, count);
 
-console.log("PASS: Live mode, direction buzzes, practice game, vibration feedback, photo queueing, multi-photo messages, settings persistence, retries, reset/cancellation, and conversation limits.");
+// Outside the app, the server link setting is hidden and requests go to the same server.
+assert.equal(elements.get("#server-settings").hidden, true);
+assert.equal(run("isApp()"), false);
+assert.deepEqual(JSON.parse(run('JSON.stringify(parseServerLink("http://192.168.1.20:4173/?code=abc123"))')),
+  { base: "http://192.168.1.20:4173", code: "abc123" });
+assert.equal(run('parseServerLink("http://192.168.1.20:4173/")'), null, "a link without its code is rejected");
+assert.equal(run('parseServerLink("not a link")'), null);
+
+// Inside the iPhone app, patterns play through the native Haptics plugin, each buzz at its exact length.
+{
+  const nativeCalls = [];
+  const appContext = vm.createContext({
+    setTimeout, clearTimeout, Date,
+    navigator: { userAgent: "iPhone", maxTouchPoints: 5 },
+    localStorage: { getItem: () => null, setItem() {} },
+    window: { Capacitor: { isNativePlatform: () => true, Plugins: { Haptics: {
+      vibrate: async ({ duration }) => { nativeCalls.push({ duration, at: Date.now() }); },
+    } } } },
+  });
+  vm.runInContext(readFileSync("haptics.js", "utf8").replaceAll("export ", ""), appContext);
+  assert.equal(vm.runInContext("isNativeApp() && hapticsSupported()", appContext), true);
+  const started = Date.now();
+  assert.equal(vm.runInContext('vibrate("left")', appContext), true);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.deepEqual(nativeCalls.map((call) => call.duration), [60, 60, 60, 60]);
+  const offsets = nativeCalls.map((call) => call.at - started);
+  assert.ok(offsets[1] >= 130 && offsets[2] >= 450 && offsets[3] >= 590, `left rhythm timing: ${offsets}`);
+  nativeCalls.length = 0;
+  vm.runInContext('vibrate("problem")', appContext);
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.deepEqual(nativeCalls.map((call) => call.duration), [400, 400], "long buzzes play at full length");
+}
+
+console.log("PASS: native app haptics, Live mode, direction buzzes, practice game, vibration feedback, photo queueing, multi-photo messages, settings persistence, retries, reset/cancellation, and conversation limits.");

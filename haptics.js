@@ -1,5 +1,9 @@
 // Vibration feedback for phones, kept separate from the conversation flow in app.js.
 //
+// Best: the Wayfinder iPhone app (Capacitor, see README). There, every pattern plays
+// through Apple's Core Haptics at full strength and exact length, at any time,
+// including with VoiceOver.
+//
 // Android browsers support the standard Vibration API (navigator.vibrate), which
 // can play any on/off pattern.
 //
@@ -98,7 +102,18 @@ function isIOS() {
   return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (nav.maxTouchPoints || 0) > 1);
 }
 
-const useSwitchTick = !hasVibrationApi && isIOS();
+// Inside the Wayfinder app, Capacitor provides the native Haptics plugin.
+const nativeHaptics = (() => {
+  const cap = typeof window === "undefined" ? null : window.Capacitor;
+  if (!cap || typeof cap.isNativePlatform !== "function" || !cap.isNativePlatform()) return null;
+  return (cap.Plugins && cap.Plugins.Haptics) || (typeof cap.registerPlugin === "function" ? cap.registerPlugin("Haptics") : null);
+})();
+
+export function isNativeApp() {
+  return Boolean(nativeHaptics);
+}
+
+const useSwitchTick = !nativeHaptics && !hasVibrationApi && isIOS();
 
 // Only a hazard is protected: while its buzzes are still playing, any other
 // pattern is skipped so the warning is never cut short. Otherwise the newest
@@ -115,7 +130,7 @@ export function patternDuration(pattern) {
 let enabled = loadFlag(STORAGE_KEY);
 
 export function hapticsSupported() {
-  return hasVibrationApi || useSwitchTick;
+  return Boolean(nativeHaptics) || hasVibrationApi || useSwitchTick;
 }
 
 export function hapticsEnabled() {
@@ -177,6 +192,23 @@ function playTicks(steps) {
   }
 }
 
+// In the app: play each buzz for its exact length, at its time in the pattern.
+function playNative(steps) {
+  pendingTicks.forEach(clearTimeout);
+  pendingTicks = [];
+  let start = 0;
+  for (let i = 0; i < steps.length; i += 2) {
+    const duration = steps[i];
+    const buzz = () => { nativeHaptics.vibrate({ duration }).catch(() => {}); };
+    if (start === 0) {
+      buzz();
+    } else {
+      pendingTicks.push(setTimeout(buzz, start));
+    }
+    start += duration + (steps[i + 1] || 0);
+  }
+}
+
 // Stop anything playing and clear the hazard hold (used by the practice game).
 export function stopVibration() {
   hazardUntil = 0;
@@ -196,6 +228,10 @@ export function vibrate(pattern = "done") {
   if (pattern !== "hazard" && now < hazardUntil) return false;
   hazardUntil = pattern === "hazard" ? now + patternDuration(steps) : 0;
   try {
+    if (nativeHaptics) {
+      playNative(steps);
+      return true;
+    }
     if (hasVibrationApi) {
       return nav.vibrate(steps);
     }

@@ -113,3 +113,7 @@ select { font: inherit; font-size: max(16px, 1rem); padding: 10px; min-height: 4
 #practice-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .practice-choice { background: white; color: #2b4231; }
 #practice-feedback { font-weight: 600; min-height: 1.6em; }
+
+/* Server link (iPhone app) */
+#server-link { display: block; width: 100%; padding: 10px; margin: 6px 0 10px; font-size: max(16px, 1rem); border: 2px solid #444; border-radius: 6px; }
+code { font-size: 0.9em; overflow-wrap: anywhere; }

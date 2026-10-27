@@ -8,6 +8,56 @@ const MAX_IMAGE_DIMENSION = 1600;
 const REQUEST_TIMEOUT_MS = 100000;
 const SUPPORTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const SETTINGS_STORAGE_KEY = "wayfinder-settings";
+const SERVER_STORAGE_KEY = "wayfinder-server";
+
+// --- Server connection ---------------------------------------------------------
+// In a browser, the page comes from the Python server, so requests go to the same
+// place and the access code is in a cookie. In the iPhone app, the page is built
+// into the app, so it needs the server's link (with its ?code=), saved in Settings.
+export function isApp() {
+  const cap = typeof window === "undefined" ? null : window.Capacitor;
+  return Boolean(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
+}
+
+export function parseServerLink(link) {
+  let url;
+  try {
+    url = new URL(String(link || "").trim());
+  } catch {
+    return null;
+  }
+  const code = url.searchParams.get("code");
+  if (!/^https?:$/.test(url.protocol) || !code) return null;
+  return { base: url.origin, code };
+}
+
+export function loadServer() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SERVER_STORAGE_KEY) || "null");
+    return saved && saved.base && saved.code ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveServer(server) {
+  try {
+    localStorage.setItem(SERVER_STORAGE_KEY, JSON.stringify(server));
+  } catch {
+    // Storage unavailable: the link lasts for this visit only.
+  }
+}
+
+// fetch() for Wayfinder's own API, pointed at the right server.
+export function apiFetch(path, options = {}) {
+  if (!isApp()) return fetch(path, options);
+  const server = loadServer();
+  if (!server) {
+    return Promise.reject(new Error("Add the Wayfinder server link in Settings first."));
+  }
+  const headers = { ...(options.headers || {}), "X-Wayfinder-Code": server.code };
+  return fetch(server.base + path, { ...options, headers });
+}
 
 // Defaults mirror the settings sketch: confidence language on, drops/items
 // described but building-feature descriptions off, no navigation mode chosen
@@ -90,7 +140,9 @@ export function describeError(error) {
     return "The request timed out. Please retry.";
   }
   if (error instanceof TypeError || error instanceof SyntaxError) {
-    return "Cannot reach the Wayfinder server. Check that python3 server.py is still running and that your phone is on the same Wi-Fi network.";
+    return isApp()
+      ? "Cannot reach the Wayfinder server. Check that python3 server.py --phone --no-https is running, the phone is on the same Wi-Fi, and the server link in Settings is current."
+      : "Cannot reach the Wayfinder server. Check that python3 server.py is still running and that your phone is on the same Wi-Fi network.";
   }
   return error.message;
 }

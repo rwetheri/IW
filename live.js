@@ -4,6 +4,7 @@
 // with their own vibration pattern. Kept separate from the photo-and-chat flow in app.js.
 import { speak, showStatus, cueThenSpeak } from "./app_ui.js";
 import { vibrate } from "./haptics.js";
+import { apiFetch } from "./app_helpers.js";
 
 const INTERVAL_STORAGE_KEY = "wayfinder-live-interval";
 const INTERVAL_CHOICES = [3, 5, 8, 12]; // seconds between frames
@@ -97,7 +98,7 @@ async function checkFrame(current, getSettings, getGoal) {
   current.controller = controller;
   const timeout = setTimeout(() => controller.abort(), FRAME_TIMEOUT_MS);
   try {
-    const response = await fetch("/api/live", {
+    const response = await apiFetch("/api/live", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ frame, settings: getSettings(), goal: getGoal(), recent: current.recent }),
