@@ -13,6 +13,7 @@ import gemini
 import errors
 import verify
 import live
+import directions
 
 ENV = {"AI_SANDBOX_KEY": "test-secret", "SANDBOX_MODEL": "gpt-4o"}
 
@@ -185,7 +186,7 @@ class HTTPTests(unittest.TestCase):
         with patch.object(server, "call_gemini", return_value="A step down about four feet ahead.") as call:
             status, body = self.fetch("/api/chat", json.dumps(payload()).encode(), {"Content-Type": "application/json"})
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), {"text": "A step down about four feet ahead.", "verification": "off"})
+        self.assertEqual(json.loads(body), {"text": "A step down about four feet ahead.", "verification": "off", "direction": "none"})
         self.assertEqual(call.call_args.args[0]["messages"][0]["role"], "system")
 
     def test_rejected_http_requests(self):
@@ -242,7 +243,7 @@ class VerificationTests(unittest.TestCase):
                 self.assertEqual(verify.verify_answer(payload(), "Walk forward.", call), ("Walk forward.", "unavailable"))
 
     def test_chat_endpoint_uses_the_second_model(self):
-        answers = iter(["Walk forward.", "REVISED: Stop. Chair directly ahead."])
+        answers = iter(["Walk forward.\nDIRECTION: ahead", "REVISED: Stop. Chair directly ahead.\nDIRECTION: stop"])
         models = []
         def fake_call(body, diagnostic=False, model=None, timeout=60):
             models.append(model)
@@ -252,7 +253,7 @@ class VerificationTests(unittest.TestCase):
              patch.object(verify, "call_gemini", fake_call):
             with client.post("/api/chat", json=payload(), base_url="http://127.0.0.1:4173") as response:
                 data = response.get_json()
-        self.assertEqual(data, {"text": "Stop. Chair directly ahead.", "verification": "revised"})
+        self.assertEqual(data, {"text": "Stop. Chair directly ahead.", "verification": "revised", "direction": "stop"})
         self.assertEqual(models, [None, "claude-sonnet"])
 
     def test_model_override_is_sent(self):
@@ -286,9 +287,13 @@ class LiveModeTests(unittest.TestCase):
                 live.build_live_body(bad)
 
     def test_reply_parsing(self):
-        self.assertEqual(live.parse_live_reply("QUIET"), {"kind": "quiet", "text": ""})
-        self.assertEqual(live.parse_live_reply("HAZARD: Stop. Step down ahead."), {"kind": "hazard", "text": "Stop. Step down ahead."})
-        self.assertEqual(live.parse_live_reply("say: Door on your right."), {"kind": "say", "text": "Door on your right."})
+        self.assertEqual(live.parse_live_reply("QUIET"), {"kind": "quiet", "text": "", "direction": "none"})
+        self.assertEqual(live.parse_live_reply("HAZARD: Stop. Step down ahead."),
+                         {"kind": "hazard", "text": "Stop. Step down ahead.", "direction": "stop"})
+        self.assertEqual(live.parse_live_reply("say: Door on your right.\nDIRECTION: right"),
+                         {"kind": "say", "text": "Door on your right.", "direction": "right"})
+        self.assertEqual(live.parse_live_reply("SAY: Door on your right."),
+                         {"kind": "say", "text": "Door on your right.", "direction": "none"})
         for odd in ["Nothing new here!", "SAY:", "", None, "HAZARD: " + "x" * 700]:
             self.assertEqual(live.parse_live_reply(odd)["kind"], "quiet")
 
@@ -300,8 +305,39 @@ class LiveModeTests(unittest.TestCase):
         client = server.app.test_client()
         with patch.dict(os.environ, {**ENV, "VERIFIER_MODEL": "claude-sonnet"}), patch.object(server, "call_gemini", fake_call):
             with client.post("/api/live", json=self.live_payload(), base_url="http://127.0.0.1:4173") as response:
-                self.assertEqual(response.get_json(), {"kind": "hazard", "text": "Stop. Chair directly ahead."})
+                self.assertEqual(response.get_json(), {"kind": "hazard", "text": "Stop. Chair directly ahead.", "direction": "stop"})
         self.assertEqual(seen, [(None, live.LIVE_TIMEOUT_SECONDS)])
+
+
+class DirectionTests(unittest.TestCase):
+    def test_tag_is_removed_and_read(self):
+        split = directions.split_direction
+        self.assertEqual(split("Turn left at the doorway.\nDIRECTION: left"), ("Turn left at the doorway.", "left"))
+        self.assertEqual(split("You've reached room 302.\n\ndirection:  Arrived."), ("You've reached room 302.", "arrived"))
+        self.assertEqual(split("Keep going.\nDIRECTION: ahead\nDIRECTION: right"), ("Keep going.", "right"))
+
+    def test_missing_or_unknown_tags_mean_none(self):
+        for text in ["Walk forward.", "Walk forward.\nDIRECTION: northwest", "Walk forward.\nDIRECTION:", "", None]:
+            self.assertEqual(directions.split_direction(text)[1], "none")
+
+    def test_prompts_ask_for_the_tag(self):
+        self.assertIn("DIRECTION:", gemini.build_system_prompt(default_settings()))
+        self.assertIn("DIRECTION line", verify.REVIEW_PROMPT)
+        self.assertIn("DIRECTION", live.LIVE_RULES)
+
+    def test_chat_reply_carries_direction_without_the_tag(self):
+        client = server.app.test_client()
+        with patch.object(server, "call_gemini", return_value="Turn right at the next doorway.\nDIRECTION: right"):
+            with client.post("/api/chat", json=payload(), base_url="http://127.0.0.1:4173") as response:
+                data = response.get_json()
+        self.assertEqual(data["text"], "Turn right at the next doorway.")
+        self.assertEqual(data["direction"], "right")
+
+    def test_tag_only_reply_is_an_error(self):
+        client = server.app.test_client()
+        with patch.object(server, "call_gemini", return_value="DIRECTION: left"):
+            with client.post("/api/chat", json=payload(), base_url="http://127.0.0.1:4173") as response:
+                self.assertEqual(response.status_code, 502)
 
 
 class PhoneModeTests(unittest.TestCase):

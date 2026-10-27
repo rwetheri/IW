@@ -6,6 +6,7 @@ a short update, or HAZARD with a warning that is spoken immediately. Live mode s
 the second-AI check: a warning that arrives late is worse than no check.
 """
 from errors import APIError, MAX_USER_CHARACTERS, _validate_image, _validate_wayfinder_settings
+from directions import split_direction
 from gemini import build_system_prompt
 
 LIVE_TIMEOUT_SECONDS = 20  # an older frame's answer is stale; better to skip it
@@ -19,6 +20,10 @@ frame, decide whether to speak at all. Reply in exactly one of these three forms
 QUIET
 HAZARD: <one short sentence warning>
 SAY: <one or two short sentences>
+DIRECTION: <one word>
+
+The DIRECTION line follows SAY only, using the DIRECTION rule above. QUIET and HAZARD need no \
+DIRECTION line.
 
 Use HAZARD for anything the user could walk into, trip on, or fall from within the next few \
 steps: something in their path, a step, stairs, a drop, a door edge, or an object at head height. \
@@ -76,15 +81,17 @@ def build_live_body(payload):
 
 
 def parse_live_reply(text):
-    """Return {"kind": "quiet" | "say" | "hazard", "text": str}.
+    """Return {"kind": "quiet" | "say" | "hazard", "text": str, "direction": str}.
 
     Anything unreadable counts as quiet, so stray model chatter is never spoken.
+    A hazard's direction is always "stop".
     """
-    reply = (text or "").strip()
+    reply, direction = split_direction(text)
     head = reply.upper()
     for kind in ("HAZARD", "SAY"):
         if head.startswith(kind):
             message = reply[len(kind):].lstrip(" :\n\t").strip()
             if message and len(message) <= MAX_UPDATE_CHARACTERS:
-                return {"kind": kind.lower(), "text": message}
-    return {"kind": "quiet", "text": ""}
+                return {"kind": kind.lower(), "text": message,
+                        "direction": "stop" if kind == "HAZARD" else direction}
+    return {"kind": "quiet", "text": "", "direction": "none"}

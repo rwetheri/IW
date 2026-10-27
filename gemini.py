@@ -6,6 +6,7 @@ import json
 import os
 from urllib import error, request as http
 
+from directions import DIRECTION_RULE
 from errors import validate_payload, validate_settings, sandbox_request_error, validate_response, validate_answer
 
 SANDBOX_TIMEOUT_SECONDS = 60
@@ -137,6 +138,7 @@ def build_system_prompt(settings):
         "Regardless of detail level, favor the shortest response that safely and accurately answers "
         "the user's need. Unnecessary detail is a burden for someone listening while walking, not a courtesy."
     )
+    parts.append(DIRECTION_RULE)
 
     return "\n\n".join(parts)
 

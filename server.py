@@ -14,6 +14,7 @@ from werkzeug.exceptions import HTTPException
 from gemini import build_request_body, call_gemini, DEFAULT_MODEL
 from verify import verifier_model, verify_answer
 from live import LIVE_TIMEOUT_SECONDS, build_live_body, parse_live_reply
+from directions import split_direction
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
 
 app = Flask(__name__, static_folder=None)
@@ -32,7 +33,11 @@ def chat():
     draft = call_gemini(request_body)
     # A different AI model double-checks the answer (when VERIFIER_MODEL is set).
     answer, verification = verify_answer(payload, draft)
-    return {"text": answer, "verification": verification}
+    # The model's last line names a direction; it becomes a vibration, not words.
+    text, direction = split_direction(answer)
+    if not text:
+        raise APIError(502, "The AI Sandbox returned no usable answer. Please retry.")
+    return {"text": text, "verification": verification, "direction": direction}
 
 
 @app.post("/api/live")
