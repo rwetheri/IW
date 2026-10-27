@@ -18,6 +18,7 @@ the conversation and how the system prompt is built.
 | `server.py` | Flask routes that serve the page and connect browser requests to the AI Sandbox |
 | `gemini.py` | Builds the settings-aware system prompt, formats the conversation, calls the AI Sandbox (the file keeps its original name), extracts the answer |
 | `live.py`, `live.js` | Live mode: the camera stays on and Wayfinder speaks only when something changes or there's a hazard |
+| `directions.py` | Reads and removes the hidden DIRECTION line the model adds to each reply |
 | `verify.py` | Second-AI check: a different model reviews each answer against the photos and can correct it |
 | `app_ui.js` | Page rendering (messages, pending photos, settings panel), speech synthesis, view switching |
 | `haptics.js` | Vibration feedback: the Vibration API on Android, switch-toggle haptic ticks on iPhone (iOS 18+) |
@@ -58,9 +59,9 @@ the conversation and how the system prompt is built.
 - **Live mode.** Instead of taking photos, the user turns on Live mode and points the phone ahead.
   Every few seconds (3, 5, 8 or 12, set in Settings) Wayfinder checks a new camera frame and decides
   whether to speak. Most frames get no reply. Something new and useful for the goal (whatever is
-  typed in the text box, or the user's last message) gets a one- or two-sentence update and a short
-  buzz. A hazard is spoken at once, interrupting other speech, with six rapid buzzes and a red
-  banner. See [Live mode](#live-mode).
+  typed in the text box, or the user's last message) gets a one- or two-sentence update, with a
+  Left, Right, or Arrived buzz first when it includes one. A hazard is spoken at once, interrupting
+  other speech, with rapid buzzing and a red banner. See [Live mode](#live-mode).
 - **Low listening load.** Wayfinder is built for someone listening while walking. Replies lead
   with the single most important thing (a hazard first), give one movement step at a time, use at
   most two numbers, and don't repeat earlier information. The page announces only the newest
@@ -75,22 +76,25 @@ the conversation and how the system prompt is built.
   the answer or replaces it with a corrected one. A short note appears under an answer only when the
   second AI corrected it or couldn't run; it is not read out automatically. If the second model fails or
   replies in an unexpected way, the original answer is used, so the check never blocks a reply.
-- **Vibration with a fixed meaning.** Each pattern means one thing everywhere in the app, and the
-  buzz always comes just before Wayfinder speaks:
+- **Vibration designed from haptics research.** Six patterns, each with one meaning everywhere in
+  the app. A direction buzz plays just before Wayfinder speaks; replies without a direction don't
+  buzz, since the words are the signal.
 
   | Pattern | Meaning |
   | --- | --- |
-  | One short | Got it: a photo was added, a message sent, or Wayfinder is listening |
-  | Two short | Listen: Wayfinder is about to speak (a reply, or a Live mode update) |
-  | Short, then long | Live mode started |
-  | Long, then short | Live mode stopped |
-  | Two long | Problem: something didn't work |
-  | Six rapid | Stop: hazard ahead. Nothing else can interrupt it, and it's spoken immediately |
+  | One tap | Got it: a photo was added, a message sent, or Live mode started or stopped |
+  | Two pairs of taps (tap-tap, tap-tap) | Left: the next step goes left |
+  | Three steady taps (tap, tap, tap) | Right: the next step goes right |
+  | Tap, tap, long buzz | Arrived at the goal |
+  | Two long buzzes | Problem: something failed, or Live mode stopped by itself |
+  | Rapid buzzing | Stop: hazard ahead. Spoken at once, can't be interrupted or turned off separately |
 
-  Short means normal, long means something's wrong, rapid means stop. Settings → Vibration lists
-  every pattern with a button to feel it, and a switch to turn vibration off. The choice is stored on
-  the device and never sent to the server. See [Vibration on iPhone](#vibration-on-iphone) for
-  limits there.
+  The model ends each reply with a hidden `DIRECTION:` line (`directions.py`), which the server
+  removes and returns as a `direction` field. Settings → Vibration lists every pattern with a button
+  to feel it, has a practice game (Wayfinder plays a pattern, you pick its meaning, and it tells you
+  if you were right), and switches for vibration and for direction buzzes. "Speak this again" under
+  a reply replays its direction buzz, which always plays on iPhone because it follows a tap. See
+  [Why the vibrations are designed this way](#why-the-vibrations-are-designed-this-way).
 - **Works in a phone browser.** The layout adapts to narrow screens, keeps the main buttons within
   thumb reach at the bottom, respects the iPhone notch, and avoids iOS's zoom-on-focus.
   `python3 server.py --phone` lets a phone on the same Wi-Fi open the app (see
@@ -194,6 +198,32 @@ reply and error patterns as two or more ticks. Limits:
   browser can't vibrate.
 
 Strong or patterned vibration on iPhone would need a native app or a wrapper such as Capacitor.
+
+### Why the vibrations are designed this way
+
+- **Few patterns.** In a study with 24 blind participants, people could memorize about 10 patterns
+  with practice, but load rose with each one ([Sensors, 2022](https://www.mdpi.com/1424-8220/22/1/361)).
+  Wayfinder uses six. "Ahead," "turn around," and "listen" have no buzz, since speech covers them.
+- **Rhythm, not order or strength.** Rhythm is the strongest cue a single motor can give
+  ([Brewster & Brown, Tactons](https://www.researchgate.net/publication/221155211_Tactons_Structured_Tactile_Messages_for_Non-Visual_Information_Display)),
+  and iPhone websites can't control strength. Mirror-image patterns were the hardest to tell apart
+  for visually impaired users ([PLOS ONE, 2019](https://journals.plos.org/plosone/article?id=10.1371%2Fjournal.pone.0225053)),
+  so none are used.
+- **Left and right differ in kind.** As on Apple Watch, where right is a steady stream of taps and
+  left is pairs ([MacSparky](https://macsparky.com/blog/2015/6/directions-on-my-wrist)).
+- **Urgent means rapid.** Short, fast patterns were recognized fastest and suit urgent messages
+  ([Sensors, 2022](https://www.mdpi.com/1424-8220/22/1/361)). Only the hazard is rapid.
+- **Built for walking.** Walking raised the vibration strength needed to notice a buzz by about 25%
+  ([arXiv, 2023](https://ar5iv.arxiv.org/html/2305.06556)), so taps are 60 ms and directions repeat.
+- **Practice with feedback.** It was the biggest factor in learning patterns, especially for
+  visually impaired users ([PLOS ONE, 2019](https://journals.plos.org/plosone/article?id=10.1371%2Fjournal.pone.0225053)).
+- **Always with speech, and optional.** Most blind and low-vision participants preferred haptics
+  plus audio ([Tang & Huang, 2025](https://journals.sagepub.com/doi/10.1177/10711813251360706)),
+  and Apple's guidelines say to use haptics consistently, sparingly, and make them optional
+  ([Apple HIG](https://developer.apple.com/design/human-interface-guidelines/playing-haptics)).
+
+These choices still need testing with blind users while walking: many of the studies above used
+blindfolded sighted participants or special hardware rather than an iPhone in a pocket.
 
 ## The request pipeline
 

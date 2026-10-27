@@ -17,35 +17,75 @@
 
 const STORAGE_KEY = "wayfinder-haptics";
 
-// The vibration vocabulary. Each pattern means exactly one thing everywhere in
-// the app, and they are built from two parts so they are easy to learn:
-//   short buzzes = normal ("it worked", "listen")
-//   long buzzes  = something's wrong
-//   rapid buzzes = stop now
-// and Live mode starting/ending are mirror images of each other.
+// The vibration vocabulary, designed from haptics research (see README):
+//   - Few patterns. Each extra one makes the rest harder to learn and recognize.
+//   - Told apart by rhythm, the strongest cue a single phone motor can give.
+//     Strength can't be controlled on iPhone, and order alone is not used:
+//     mirror-image patterns (A-then-B vs B-then-A) are the easiest to confuse.
+//   - Left and right differ in kind, as on Apple Watch: pairs vs steady taps.
+//   - Urgent means rapid. Only the hazard is rapid.
+//   - Taps are 60 ms rather than 40 ms, since walking makes vibrations harder to feel.
+//   - Vibration never replaces speech: replies without a direction get no buzz,
+//     because the words themselves are the signal.
 // Patterns are in milliseconds: vibrate, pause, vibrate, ...
 // Short buzzes (under LONG_BUZZ_MS) are one tick on iPhone; long buzzes become
 // a run of ticks lasting about as long as the buzz.
-export const SHORT = 40;
+export const TAP = 60;
 export const LONG = 400;
 export const PATTERNS = {
-  done: [SHORT],                        // Got it: your tap worked (photo added, message sent, listening)
-  listen: [SHORT, 120, SHORT],          // Listen: Wayfinder is about to speak
-  liveOn: [SHORT, 150, LONG],           // Live mode started: short, then long
-  liveOff: [LONG, 150, SHORT],          // Live mode stopped: long, then short
-  problem: [LONG, 150, LONG],           // Problem: that didn't work, try again
-  hazard: [60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60], // Stop: hazard ahead, six rapid buzzes
+  done: [TAP],                                       // Got it: one tap
+  left: [TAP, 80, TAP, 260, TAP, 80, TAP],           // Left: two pairs of taps
+  right: [TAP, 220, TAP, 220, TAP],                  // Right: three steady taps
+  arrived: [TAP, 120, TAP, 120, LONG],               // Arrived: tap, tap, long
+  problem: [LONG, 200, LONG],                        // Problem: two long buzzes
+  hazard: [80, 60, 80, 60, 80, 60, 80, 60, 80, 60, 80, 60, 80, 60, 80], // Stop: eight rapid buzzes
 };
 
-// Plain-language meanings, in order from least to most urgent; Settings lists these.
+// Plain-language meanings, in the order Settings lists them.
 export const MEANINGS = [
-  ["done", "Got it", "One short buzz. Your tap worked: a photo was added, a message sent, or Wayfinder is listening."],
-  ["listen", "Listen", "Two short buzzes. Wayfinder is about to speak."],
-  ["liveOn", "Live mode on", "Short, then long. Live mode has started."],
-  ["liveOff", "Live mode off", "Long, then short. Live mode has stopped."],
-  ["problem", "Problem", "Two long buzzes. Something didn't work; check the screen or try again."],
-  ["hazard", "Stop", "Six rapid buzzes. A hazard is ahead. Nothing else can cut this one off."],
+  ["done", "Got it", "One tap. Your tap worked: a photo was added, a message sent, or Live mode started or stopped."],
+  ["left", "Left", "Two pairs of taps: tap-tap, tap-tap. Wayfinder's next step goes left."],
+  ["right", "Right", "Three steady taps: tap, tap, tap. Wayfinder's next step goes right."],
+  ["arrived", "Arrived", "Tap, tap, then a long buzz. You've reached your goal."],
+  ["problem", "Problem", "Two long buzzes. Something didn't work or stopped by itself; check the screen or listen."],
+  ["hazard", "Stop", "Rapid buzzing. A hazard is ahead. Wayfinder speaks at once, and nothing cuts this off."],
 ];
+
+// Directions that get their own buzz. Others ("ahead", "back", "none") get none:
+// speech covers them, and fewer patterns are easier to learn.
+const DIRECTION_PATTERNS = { left: "left", right: "right", arrived: "arrived", stop: "hazard" };
+const DIRECTIONS_STORAGE_KEY = "wayfinder-direction-buzzes";
+let directionsEnabled = loadFlag(DIRECTIONS_STORAGE_KEY);
+
+function loadFlag(key) {
+  try {
+    return localStorage.getItem(key) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function directionBuzzesEnabled() {
+  return directionsEnabled;
+}
+
+export function setDirectionBuzzesEnabled(value) {
+  directionsEnabled = Boolean(value);
+  try {
+    localStorage.setItem(DIRECTIONS_STORAGE_KEY, directionsEnabled ? "on" : "off");
+  } catch {
+    // Storage unavailable: the choice lasts for this visit.
+  }
+}
+
+// The pattern to play before a reply, or null for none. A "stop" (hazard) is
+// always played, even when direction buzzes are turned off.
+export function cueForDirection(direction) {
+  if (direction === "stop") return "hazard";
+  if (!directionsEnabled) return null;
+  return DIRECTION_PATTERNS[direction] || null;
+}
+
 const LONG_BUZZ_MS = 100;
 const TICK_SPACING_MS = 40;
 
@@ -72,15 +112,7 @@ export function patternDuration(pattern) {
   return steps ? steps.reduce((total, ms) => total + ms, 0) : 0;
 }
 
-let enabled = loadEnabled();
-
-function loadEnabled() {
-  try {
-    return localStorage.getItem(STORAGE_KEY) !== "off";
-  } catch {
-    return true;
-  }
-}
+let enabled = loadFlag(STORAGE_KEY);
 
 export function hapticsSupported() {
   return hasVibrationApi || useSwitchTick;
@@ -142,6 +174,16 @@ function playTicks(steps) {
     } else {
       pendingTicks.push(setTimeout(switchTick, time));
     }
+  }
+}
+
+// Stop anything playing and clear the hazard hold (used by the practice game).
+export function stopVibration() {
+  hazardUntil = 0;
+  pendingTicks.forEach(clearTimeout);
+  pendingTicks = [];
+  if (hasVibrationApi) {
+    try { nav.vibrate(0); } catch { /* ignore */ }
   }
 }
 
