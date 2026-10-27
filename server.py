@@ -80,7 +80,8 @@ def check_access_code():
                             httponly=True, samesite="Strict", secure=request.is_secure)
         return response
     if not hmac.compare_digest(request.cookies.get(ACCESS_COOKIE, ""), code):
-        abort(403, description="Open Wayfinder using the link (or QR code) printed by python3 server.py --phone.")
+        abort(403, description="This phone needs the access code. Scan the QR code in the computer's terminal, "
+                               "or type the full link it shows, including the part after ?code=")
     return None
 
 
@@ -138,12 +139,36 @@ def print_qr(url):
     code.print_ascii(invert=True)
 
 
+ACCESS_CODE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".wayfinder-access-code")
+
+
+def saved_access_code():
+    """Reuse the same code across restarts, so a phone that already opened the link keeps working.
+
+    Delete .wayfinder-access-code to make a new one (for example, to lock out an old phone).
+    """
+    try:
+        with open(ACCESS_CODE_FILE, encoding="utf-8") as saved:
+            code = saved.read().strip()
+        if code:
+            return code
+    except OSError:
+        pass
+    code = secrets.token_urlsafe(6)
+    try:
+        with open(ACCESS_CODE_FILE, "w", encoding="utf-8") as saved:
+            saved.write(code + "\n")
+    except OSError:
+        pass  # can't save it: a new code next time, as before
+    return code
+
+
 def run_phone_mode(port, use_https):
     address = os.environ.get("WAYFINDER_LAN_ADDRESS") or lan_address()
     if not address:
         sys.exit("Could not find this computer's Wi-Fi address. Set WAYFINDER_LAN_ADDRESS and retry.")
     app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1", address]
-    app.config["ACCESS_CODE"] = os.environ.get("WAYFINDER_ACCESS_CODE") or secrets.token_urlsafe(6)
+    app.config["ACCESS_CODE"] = os.environ.get("WAYFINDER_ACCESS_CODE") or saved_access_code()
 
     ssl_context = None
     if use_https:
