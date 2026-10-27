@@ -75,9 +75,13 @@ LISTENING_LOAD_RULES = (
     "their surroundings. Say the single most important thing first: a hazard if there is one, "
     "otherwise the next thing to do or know. Give at most one movement step at a time, then let "
     "the user act and check back, instead of a chain of several turns. Use at most two numbers "
-    "(such as distances) in a reply. Don't repeat what you already told the user unless it has "
-    "changed or they asked. Don't list everything in view; mention only what affects their path "
-    "or goal. End without filler such as offers of more help."
+    "(such as distances) in a reply. Don't list everything in view; mention only what affects their "
+    "path or goal. End without filler such as offers of more help.\n\n"
+    "Say only what is new since your earlier replies in this conversation. Don't re-describe the "
+    "scene, restate earlier directions, or repeat earlier warnings, even in different words, unless "
+    "something changed, the user asked, or a hazard you mentioned is now directly in their path "
+    "(then mention it again in a few words). Getting closer to something you already described is "
+    "not new. If a new photo shows nothing new, say so in one short sentence and give the next step."
 )
 
 

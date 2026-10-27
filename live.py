@@ -6,6 +6,8 @@ a short update, or HAZARD with a warning that is spoken immediately. Live mode s
 the second-AI check: a warning that arrives late is worse than no check.
 """
 from errors import APIError, MAX_USER_CHARACTERS, _validate_image, _validate_wayfinder_settings
+import re
+
 from directions import split_direction
 from gemini import build_system_prompt
 
@@ -34,7 +36,10 @@ Use SAY only when something new and useful for the user's goal comes into view, 
 changes: a doorway, a turn, a corridor ending, a sign for their destination, or arriving.
 
 Use QUIET when nothing important has changed since your recent updates. Most frames should be \
-QUIET. Never repeat or rephrase a recent update unless the situation changed. If the frame is too \
+QUIET. Never repeat or rephrase a recent update. Mentioning the same doorway, wall, sign, object, \
+or direction as a recent update counts as repeating it, even with a new distance: getting closer to \
+something already mentioned is not new. Repeat a HAZARD only if it is now directly in the user's \
+path within a step or two. If the frame is too \
 dark or blurry, or the camera points at the floor or ceiling, use SAY once to tell the user how to \
 hold the phone, then stay QUIET until it improves.
 
@@ -78,6 +83,37 @@ def build_live_body(payload):
         "max_tokens": 200,
         "temperature": 0.0,
     }
+
+
+_STOPWORDS = {
+    "a", "an", "the", "is", "are", "be", "to", "of", "on", "in", "at", "your", "you", "you're",
+    "there", "there's", "it", "it's", "and", "or", "with", "about", "ahead", "feet", "foot", "steps",
+    "step", "now", "still", "just", "into", "from", "this", "that", "keep", "going", "continue",
+}
+
+
+def _content_words(text):
+    words = re.findall(r"[a-z']+", (text or "").lower())
+    return {word for word in words if word not in _STOPWORDS and len(word) > 1}
+
+
+def is_repeat(text, recent):
+    """True if an update says essentially the same thing as one of the recent ones.
+
+    Backs up the prompt, since models still rephrase: "Doorway on your left, about ten
+    feet" after "There's a doorway on your left" is not worth saying again.
+    """
+    new = _content_words(text)
+    if not new:
+        return False
+    for earlier in recent:
+        old = _content_words(earlier)
+        if not old:
+            continue
+        shared = len(new & old)
+        if shared / len(new | old) >= 0.5 or shared / len(new) >= 0.75:
+            return True
+    return False
 
 
 def parse_live_reply(text):
