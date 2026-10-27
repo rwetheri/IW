@@ -1,5 +1,5 @@
 // Page details: students can read this after the conversation flow in app.js.
-import { describeError, MAX_CONVERSATION_MESSAGES, saveSettings } from "./app_helpers.js";
+import { describeError, MAX_CONVERSATION_MESSAGES, saveSettings, isApp, loadServer, saveServer, parseServerLink, apiFetch } from "./app_helpers.js";
 import { hapticsSupported, hapticsEnabled, setHapticsEnabled, vibrate, MEANINGS, patternDuration, cueForDirection, directionBuzzesEnabled, setDirectionBuzzesEnabled, stopVibration } from "./haptics.js";
 
 // 1. Find the HTML elements we will update.
@@ -230,8 +230,46 @@ const directionBuzzInput = document.querySelector("#setting-direction-buzzes");
 // time; this just reflects that requirement in the two elements that show it.
 function updateNavigationGate(settings) {
   const chosen = Boolean(settings.navigationMode);
-  exitSettingsButton.disabled = !chosen;
+  // In the app, the server link is required too.
+  exitSettingsButton.disabled = !chosen || (isApp() && !loadServer());
   navRequiredNotice.hidden = chosen;
+}
+
+// --- Server link (iPhone app only) ----------------------------------------------
+const serverSettings = document.querySelector("#server-settings");
+const serverLinkInput = document.querySelector("#server-link");
+const serverStatus = document.querySelector("#server-status");
+
+function describeSavedServer() {
+  const server = loadServer();
+  return server ? `Using ${server.base}.` : "Add the server link to continue.";
+}
+
+export async function saveServerLink(settings) {
+  const server = parseServerLink(serverLinkInput.value);
+  if (!server) {
+    vibrate("problem");
+    serverStatus.textContent = "That link needs to start with http:// and include ?code= followed by the code.";
+    return false;
+  }
+  saveServer(server);
+  updateNavigationGate(settings);
+  serverStatus.textContent = "Saved. Checking the connection…";
+  try {
+    const response = await apiFetch("/api/status");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    showModel(await response.json());
+    errorMessage.hidden = true;
+    vibrate("done");
+    serverStatus.textContent = `Connected to ${server.base}.`;
+    return true;
+  } catch (error) {
+    vibrate("problem");
+    serverStatus.textContent = error.message === "HTTP 403"
+      ? "Saved, but the server didn't accept the code. Copy the link again from the terminal."
+      : "Saved, but the server couldn't be reached. Check it's running with --phone --no-https and the phone is on the same Wi-Fi.";
+    return false;
+  }
 }
 
 // "Feel each pattern" buttons in Settings, so users can learn the vocabulary
@@ -314,6 +352,12 @@ practiceRepeat.addEventListener("click", () => {
 });
 
 export function renderSettings(settings) {
+  serverSettings.hidden = !isApp();
+  if (isApp()) {
+    const server = loadServer();
+    serverLinkInput.value = server ? `${server.base}/?code=${server.code}` : "";
+    serverStatus.textContent = describeSavedServer();
+  }
   confidenceInput.checked = settings.confidenceLanguage;
   obstaclePhysicalInput.checked = settings.obstacles.physicalFeatures;
   obstacleDropsInput.checked = settings.obstacles.floorDrops;
@@ -366,6 +410,7 @@ export function bindSettings(settings) {
     }
   });
   // Vibration is a device preference, stored on its own rather than sent to the server.
+  document.querySelector("#save-server").addEventListener("click", () => saveServerLink(settings));
   directionBuzzInput.addEventListener("change", () => {
     setDirectionBuzzesEnabled(directionBuzzInput.checked);
   });
@@ -383,7 +428,9 @@ export function bindSettings(settings) {
 export function showSettingsView(settings) {
   mainView.hidden = true;
   settingsView.hidden = false;
-  if (settings && !settings.navigationMode) {
+  if (isApp() && !loadServer()) {
+    serverLinkInput.focus();
+  } else if (settings && !settings.navigationMode) {
     navUserInput.focus();
   } else {
     exitSettingsButton.focus();

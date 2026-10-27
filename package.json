@@ -1,0 +1,20 @@
+{
+  "name": "wayfinder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Wayfinder as an iPhone app, for real vibration. The Python server still does the AI work.",
+  "scripts": {
+    "build": "node scripts/build-web.mjs",
+    "sync": "node scripts/build-web.mjs && npx cap sync ios",
+    "open": "npx cap open ios",
+    "test": "node app_test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.5.3",
+    "@capacitor/haptics": "8.0.2",
+    "@capacitor/ios": "8.5.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.5.3"
+  }
+}

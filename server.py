@@ -24,6 +24,13 @@ app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1"]
 # Set only in phone mode: a random code that other devices must present once.
 app.config["ACCESS_CODE"] = None
 ACCESS_COOKIE = "wayfinder_access"
+ACCESS_HEADER = "X-Wayfinder-Code"
+# Where pages inside the Wayfinder app (Capacitor) come from, on iPhone and Android.
+APP_ORIGINS = {"capacitor://localhost", "http://localhost", "https://localhost"}
+
+
+def app_request():
+    return request.headers.get("Origin") in APP_ORIGINS
 
 # Flask connects URLs to Python functions and converts dictionaries to JSON.
 @app.post("/api/chat")
@@ -66,6 +73,15 @@ def page(filename="index.html"):
 
 
 @app.before_request
+def answer_app_preflight():
+    # If the app's requests ever go through the web view instead of natively,
+    # the browser first asks permission (CORS preflight), without the code.
+    if request.method == "OPTIONS" and app_request():
+        return app.make_default_options_response()
+    return None
+
+
+@app.before_request
 def check_access_code():
     # In phone mode the server is reachable by anything on the Wi-Fi network, and
     # every request spends your AI Sandbox key, so other devices need the code
@@ -79,7 +95,9 @@ def check_access_code():
         response.set_cookie(ACCESS_COOKIE, code, max_age=60 * 60 * 24 * 30,
                             httponly=True, samesite="Strict", secure=request.is_secure)
         return response
-    if not hmac.compare_digest(request.cookies.get(ACCESS_COOKIE, ""), code):
+    # The app sends the code in a header; browsers use the cookie.
+    offered = request.headers.get(ACCESS_HEADER) or request.cookies.get(ACCESS_COOKIE, "")
+    if not hmac.compare_digest(offered, code):
         abort(403, description="This phone needs the access code. Scan the QR code in the computer's terminal, "
                                "or type the full link it shows, including the part after ?code=")
     return None
@@ -88,6 +106,8 @@ def check_access_code():
 @app.before_request
 def check_origin():
     origin = request.headers.get("Origin")
+    if app_request():
+        return  # the Wayfinder app; it is still checked for the access code
     different_origin = origin and origin != request.host_url.rstrip("/")
     cross_site_request = request.headers.get("Sec-Fetch-Site") == "cross-site"
     if different_origin or cross_site_request:
@@ -98,6 +118,11 @@ def check_origin():
 def response_headers(response):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
+    if app_request():
+        response.headers["Access-Control-Allow-Origin"] = request.headers["Origin"]
+        response.headers["Access-Control-Allow-Headers"] = f"Content-Type, {ACCESS_HEADER}"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Vary"] = "Origin"
     return response
 
 
@@ -183,6 +208,10 @@ def run_phone_mode(port, use_https):
     if ssl_context == "adhoc":
         print("The certificate is self-signed, so the phone will warn that the connection is not private.")
         print("On iPhone: tap Show Details, then 'visit this website'. On Android: Advanced, then Proceed.")
+    if ssl_context:
+        print("For the Wayfinder iPhone app, restart with: python3 server.py --phone --no-https")
+    else:
+        print("For the Wayfinder iPhone app, paste this link into the app's Settings, under Server.")
     print("Anyone with this link can use your AI Sandbox key while the server runs. Press Ctrl+C to stop.\n")
     app.run(host="0.0.0.0", port=port, ssl_context=ssl_context)
 

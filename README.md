@@ -21,6 +21,7 @@ the conversation and how the system prompt is built.
 | `directions.py` | Reads and removes the hidden DIRECTION line the model adds to each reply |
 | `verify.py` | Second-AI check: a different model reviews each answer against the photos and can correct it |
 | `app_ui.js` | Page rendering (messages, pending photos, settings panel), speech synthesis, view switching |
+| `ios/`, `capacitor.config.json`, `package.json`, `scripts/build-web.mjs` | The iPhone app wrapper (Capacitor) for full vibration |
 | `haptics.js` | Vibration feedback: the Vibration API on Android, switch-toggle haptic ticks on iPhone (iOS 18+) |
 | `app_helpers.js` | Image resizing/encoding, settings load/save, timeouts, cancellation, response checks |
 | `errors.py` | Input/settings validation, response checks, error messages, API-key redaction |
@@ -314,6 +315,49 @@ the four Settings-view controls. See `gemini.py` for the exact wording sent to t
 - The Flask server runs on the local computer and checks request origins. A public deployment would
   need authentication and usage controls, and a stronger privacy review before sending photos of
   real indoor spaces (which may include other people) to a third-party model.
+
+## The Wayfinder iPhone app (for vibration)
+
+Since iOS 26.5, Safari only lets a web page vibrate when your finger directly taps a toggle
+switch, so a website can't play Wayfinder's direction or hazard patterns on iPhone. The `ios/`
+folder wraps the same web app in a small iPhone app (using [Capacitor](https://capacitorjs.com/)),
+which plays every pattern through Apple's Core Haptics at full strength, including with VoiceOver.
+The Python server still does all the AI work; the app talks to it over Wi-Fi.
+
+You need a Mac with Xcode, an iPhone and its cable, and a free Apple Account.
+
+1. **Install Xcode** from the Mac App Store (large download), open it once, and accept its terms.
+2. **Install Node.js** if `node -v` doesn't print a version: `brew install node`, or with conda,
+   `conda install -c conda-forge nodejs`.
+3. **Build the app project** in the Wayfinder folder:
+   ```sh
+   git checkout ios-app
+   npm install
+   npm run sync     # copies the web files into the app; run again after changing them
+   npm run open     # opens the project in Xcode
+   ```
+4. **Sign it.** In Xcode, click **App** in the left sidebar, then the **Signing & Capabilities** tab.
+   Under Team, choose **Add an Account…** and sign in with your Apple Account, then pick it. If Xcode
+   says the bundle identifier is taken, change `edu.princeton.wayfinder` to something unique, such as
+   `edu.princeton.wayfinder.yourname`.
+5. **Prepare the iPhone.** Connect it with the cable and tap **Trust**. Turn on Settings → Privacy &
+   Security → **Developer Mode** (the iPhone restarts).
+6. **Run it.** At the top of Xcode, choose your iPhone as the destination and press ▶ (Run).
+   The first time, the iPhone may block the app: go to Settings → General → **VPN & Device
+   Management**, tap your developer account, and tap **Trust**.
+7. **Connect the app to the server.** On the Mac, run `python3 server.py --phone --no-https`.
+   The app can't use the self-signed HTTPS certificate, so plain HTTP is used on your local
+   network. In the app, open Settings, paste the printed link (including `?code=`) under
+   **Server**, and tap **Save link**. Allow **Local Network** access when asked.
+
+With a free Apple Account the app stops opening after 7 days; connect the iPhone and press ▶
+in Xcode again. A paid Apple Developer account ($99 a year) lasts a year and allows TestFlight.
+
+Inside the app, requests go natively (Capacitor's HTTP plugin) to the saved server with the code in
+an `X-Wayfinder-Code` header. The server accepts requests from the app's origin
+(`capacitor://localhost`) only with a valid code. The app's settings
+(`ios/App/App/Info.plist`) allow plain HTTP for this local testing setup; a public version should
+use a server with a real HTTPS certificate instead.
 
 ## Live mode
 

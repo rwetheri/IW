@@ -76,6 +76,16 @@
       <button id="exit-settings" type="button">Exit Settings</button>
     </header>
 
+    <fieldset id="server-settings" hidden>
+      <legend>Server</legend>
+      <label for="server-link" class="setting-row">Wayfinder server link</label>
+      <input id="server-link" type="url" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false"
+        placeholder="http://192.168.1.20:4173/?code=…">
+      <button id="save-server" type="button">Save link</button>
+      <p id="server-status" class="hint" role="status"></p>
+      <p class="hint">On your computer, run <code>python3 server.py --phone --no-https</code> and copy the link it prints, including the part after ?code=. If your Mac and iPhone use the same Apple Account, copy it on the Mac and paste it here.</p>
+    </fieldset>
+
     <fieldset>
       <legend>Language</legend>
       <label class="setting-row">
@@ -144,7 +154,7 @@
       <label class="setting-row">
         <input id="setting-haptics" type="checkbox" checked>
         Vibrate
-        <span class="hint">Taps confirm what you did and give directions, long buzzes mean a problem, and rapid buzzing means stop. A direction buzz comes just before Wayfinder speaks; replies without a direction don't buzz. On iPhone (iOS 18 or later) these are light ticks, a long buzz feels like a quick rattle, and a buzz may not play if a reply takes a while. Tap "Speak this again" under a reply to feel it.</span>
+        <span class="hint">Taps confirm what you did and give directions, long buzzes mean a problem, and rapid buzzing means stop. A direction buzz comes just before Wayfinder speaks; replies without a direction don't buzz. In the Wayfinder iPhone app and on Android, every pattern plays in full. In Safari on iPhone, websites can barely vibrate, and not at all on iOS 26.5 or later.</span>
       </label>
       <label class="setting-row">
         <input id="setting-direction-buzzes" type="checkbox" checked>
@@ -162,7 +172,7 @@
         <div id="practice-choices" role="group" aria-label="What did that pattern mean?" hidden></div>
         <p id="practice-feedback" role="status"></p>
       </div>
-      <p id="haptics-unsupported" class="hint" hidden>This browser can't vibrate. On iPhone, update to iOS 18 or later and make sure System Haptics is on in Settings &gt; Sounds &amp; Haptics.</p>
+      <p id="haptics-unsupported" class="hint" hidden>This browser can't vibrate. On iPhone, use the Wayfinder app for vibration.</p>
     </fieldset>
   </section>
 

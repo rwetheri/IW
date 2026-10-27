@@ -1,4 +1,4 @@
-import { preparePhoto, validateAnswer, startRequest, loadSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
+import { apiFetch, isApp, loadServer, preparePhoto, validateAnswer, startRequest, loadSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
 import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, unlockSpeech, renderSettings, bindSettings, showSettingsView, showMainView, openAbout, showIntroOnce, cueThenSpeak } from "./app_ui.js";
 import { vibrate } from "./haptics.js";
 import { startLive, stopLive, isLive, initLiveSettings } from "./live.js";
@@ -59,7 +59,7 @@ async function sendMessage(text, images) {
   updatePage(activeConversation);
   try {
     // Send the request to the Python backend.
-    const response = await fetch("/api/chat", {
+    const response = await apiFetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // Send only what the server needs; the second-check note stays in the browser.
@@ -244,7 +244,7 @@ document.querySelector("#exit-settings").addEventListener("click", () => {
   showIntroOnce();
 });
 document.querySelector("#open-about").addEventListener("click", openAbout);
-if (!settings.navigationMode) {
+if (!settings.navigationMode || (isApp() && !loadServer())) {
   showSettingsView(settings);
 } else {
   showIntroOnce();
@@ -253,7 +253,7 @@ if (!settings.navigationMode) {
 // Load configuration from Python; the UI helper only displays it.
 async function loadModelStatus() {
   try {
-    const response = await fetch("/api/status");
+    const response = await apiFetch("/api/status");
     if (!response.ok) {
       throw new Error("Server unavailable");
     }

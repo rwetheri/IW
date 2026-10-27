@@ -384,6 +384,34 @@ class PhoneModeTests(unittest.TestCase):
                 self.assertTrue(first)
                 self.assertEqual(server.saved_access_code(), first)
 
+    def test_app_sends_code_in_a_header(self):
+        def app_get(path, code=None):
+            headers = {"Origin": "capacitor://localhost"}
+            if code:
+                headers["X-Wayfinder-Code"] = code
+            response = self.client.get(path, base_url="http://192.168.1.20:4173", headers=headers,
+                                       environ_overrides={"REMOTE_ADDR": "192.168.1.50"})
+            response.close()
+            return response
+        self.assertEqual(app_get("/api/status").status_code, 403)
+        self.assertEqual(app_get("/api/status", "wrong").status_code, 403)
+        ok = app_get("/api/status", "abc123")
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok.headers["Access-Control-Allow-Origin"], "capacitor://localhost")
+        self.assertIn("X-Wayfinder-Code", ok.headers["Access-Control-Allow-Headers"])
+        # A preflight from the app is answered without the code; other sites get no CORS headers.
+        preflight = self.client.options("/api/chat", base_url="http://192.168.1.20:4173",
+                                        headers={"Origin": "capacitor://localhost"},
+                                        environ_overrides={"REMOTE_ADDR": "192.168.1.50"})
+        preflight.close()
+        self.assertEqual(preflight.status_code, 200)
+        evil = self.client.get("/api/status", base_url="http://192.168.1.20:4173",
+                               headers={"Origin": "https://evil.example", "X-Wayfinder-Code": "abc123"},
+                               environ_overrides={"REMOTE_ADDR": "192.168.1.50"})
+        evil.close()
+        self.assertEqual(evil.status_code, 403)
+        self.assertNotIn("Access-Control-Allow-Origin", evil.headers)
+
     def test_the_computer_itself_needs_no_code(self):
         self.assertEqual(self.get("/", remote="127.0.0.1", host="127.0.0.1:4173").status_code, 200)
 

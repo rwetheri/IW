@@ -1,0 +1,11 @@
+{
+  "appId": "edu.princeton.wayfinder",
+  "appName": "Wayfinder",
+  "webDir": "www",
+  "plugins": {
+    "CapacitorHttp": { "enabled": true }
+  },
+  "ios": {
+    "contentInset": "never"
+  }
+}
