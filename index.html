@@ -143,11 +143,25 @@
       <legend>Vibration</legend>
       <label class="setting-row">
         <input id="setting-haptics" type="checkbox" checked>
-        Vibrate for button presses, replies, and errors
-        <span class="hint">Short buzzes mean things are working, long buzzes mean something's wrong, and rapid buzzes mean stop. The buzz always comes just before Wayfinder speaks. On iPhone (iOS 18 or later) these are light ticks, a long buzz feels like a quick rattle, and a buzz may not play if a reply takes a while.</span>
+        Vibrate
+        <span class="hint">Taps confirm what you did and give directions, long buzzes mean a problem, and rapid buzzing means stop. A direction buzz comes just before Wayfinder speaks; replies without a direction don't buzz. On iPhone (iOS 18 or later) these are light ticks, a long buzz feels like a quick rattle, and a buzz may not play if a reply takes a while. Tap "Speak this again" under a reply to feel it.</span>
+      </label>
+      <label class="setting-row">
+        <input id="setting-direction-buzzes" type="checkbox" checked>
+        Buzz for directions (left, right, arrived)
+        <span class="hint">Hazard buzzing always plays, even when this is off.</span>
       </label>
       <p class="hint" id="pattern-list-label">What each pattern means. Tap one to feel it:</p>
       <div id="pattern-list" role="group" aria-labelledby="pattern-list-label"></div>
+      <div class="practice">
+        <p class="hint" id="practice-label">Practice: Wayfinder plays a pattern and you pick what it means. A few minutes of practice makes the patterns much easier to recognize.</p>
+        <div class="practice-controls">
+          <button id="practice-play" type="button">Play a pattern</button>
+          <button id="practice-repeat" type="button" disabled>Feel it again</button>
+        </div>
+        <div id="practice-choices" role="group" aria-label="What did that pattern mean?" hidden></div>
+        <p id="practice-feedback" role="status"></p>
+      </div>
       <p id="haptics-unsupported" class="hint" hidden>This browser can't vibrate. On iPhone, update to iOS 18 or later and make sure System Haptics is on in Settings &gt; Sounds &amp; Haptics.</p>
     </fieldset>
   </section>

@@ -1,6 +1,6 @@
 import { preparePhoto, validateAnswer, startRequest, loadSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
-import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, unlockSpeech, renderSettings, bindSettings, showSettingsView, showMainView, openAbout, showIntroOnce } from "./app_ui.js";
-import { vibrate, patternDuration } from "./haptics.js";
+import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, unlockSpeech, renderSettings, bindSettings, showSettingsView, showMainView, openAbout, showIntroOnce, cueThenSpeak } from "./app_ui.js";
+import { vibrate } from "./haptics.js";
 import { startLive, stopLive, isLive, initLiveSettings } from "./live.js";
 
 // One conversation in memory. Starting over replaces this object.
@@ -78,7 +78,7 @@ async function sendMessage(text, images) {
       return;
     }
     // Push the answer to the conversation.
-    activeConversation.messages.push({ role: "model", text: answer, verification: data.verification });
+    activeConversation.messages.push({ role: "model", text: answer, verification: data.verification, direction: data.direction });
     // After a reply, say nothing more: the reply itself is what the user needs.
     // (Repeating "take a photo or ask a follow-up" after every answer adds noise.)
     if (activeConversation.messages.length >= MAX_CONVERSATION_MESSAGES) {
@@ -86,9 +86,9 @@ async function sendMessage(text, images) {
     } else {
       showStatus("");
     }
-    // Buzz first, then speak, so the pattern says what kind of message is coming.
-    vibrate("listen");
-    speak(answer, patternDuration("listen"));
+    // Direction buzz first (left, right, arrived, or stop), then the words.
+    // Replies without a direction get no buzz: the speech is the signal.
+    cueThenSpeak(answer, data.direction);
   } catch (error) {
     if (activeConversation === conversation) {
       vibrate("problem");

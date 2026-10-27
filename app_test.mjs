@@ -57,7 +57,7 @@ const context = vm.createContext({
     assert.equal(url, "/api/chat");
     return new Promise((resolve) => calls.push({
       body: JSON.parse(options.body), signal: options.signal,
-      reply(text, ok = true, verification = "off") { resolve({ ok, json: async () => (ok ? { text, verification } : { error: text }) }); },
+      reply(text, ok = true, verification = "off", direction = "none") { resolve({ ok, json: async () => (ok ? { text, verification, direction } : { error: text }) }); },
     }));
   },
 });
@@ -107,7 +107,7 @@ await tick();
 assert.equal(calls.length, 0);
 assert.equal(run("pendingPhotos.length"), 1);
 assert.equal(elements.get("#pending-photos").hidden, false);
-assert.equal(JSON.stringify(vibrations.at(-1)), "[40]", "a queued photo gives the done buzz");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[60]", "a queued photo gives the Got it tap");
 assert.equal(elements.get("#result-status").textContent, "1 photo ready to send.");
 
 // Sending a message attaches the queued photo and current settings.
@@ -126,13 +126,14 @@ assert.equal(elements.get("#result-status").textContent, "Asking Wayfinder\u2026
 assert.equal(elements.get("#result-status").scrolled, true);
 assert.equal(elements.get("#model-status").textContent, "Model: test-model. API key configured.");
 assert.equal(elements.get("#send-button").disabled, true);
-assert.equal(JSON.stringify(vibrations.at(-1)), "[40]", "Send gives the done buzz");
-calls[0].reply("You're facing room 108. There's an elevator about 13 feet ahead on your right.", true, "revised");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[60]", "Send gives the Got it tap");
+calls[0].reply("You're facing room 108. There's an elevator about 13 feet ahead on your right.", true, "revised", "right");
 await tick();
 // The second-AI note is shown with the answer but never sent back to the server.
 const answerArticle = elements.get("#chat-messages").children.at(-1);
 assert.equal(answerArticle.children.some((child) => child.textContent === "Corrected by a second AI before you received it."), true);
-assert.equal(JSON.stringify(vibrations.at(-1)), "[40,120,40]", "an answer gives the listen pattern");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[60,220,60,220,60]", "a reply going right gives the Right pattern");
+assert.equal(run("conversation.messages[1].direction"), "right");
 assert.equal(elements.get("#send-button").disabled, false);
 
 // After a reply, no extra hint is announced on top of it.
@@ -149,17 +150,20 @@ assert.equal(calls[1].body.messages.length, 3);
 assert.equal(calls[1].body.messages[1].role, "model");
 assert.equal(calls[1].body.messages[2].images.length, 0);
 assert.equal("verification" in calls[1].body.messages[1], false);
+assert.equal("direction" in calls[1].body.messages[1], false);
 calls[1].reply("Quota reached", false);
 await tick();
-assert.equal(JSON.stringify(vibrations.at(-1)), "[400,150,400]", "an error gives the problem pattern");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[400,200,400]", "an error gives the Problem pattern");
 assert.equal(elements.get("#retry-button").hidden, false);
 assert.equal(elements.get("#chat-error").hidden, false);
 
 // Retry resends the same unanswered message instead of duplicating it.
 elements.get("#retry-button").listeners.click();
 assert.deepEqual(calls[2].body, calls[1].body);
+const beforeNoDirection = vibrations.length;
 calls[2].reply("It's 3 feet from you on your left.");
 await tick();
+assert.equal(vibrations.length, beforeNoDirection, "a reply without a direction doesn't buzz");
 assert.equal(run("conversation.messages.length"), 4);
 // Earlier messages stay on the page untouched, so screen readers announce only new ones.
 assert.equal(elements.get("#chat-messages").children[0], firstArticle);
@@ -220,7 +224,7 @@ elements.get("#setting-haptics").checked = false;
 elements.get("#setting-haptics").listeners.change();
 assert.equal(localStorageStore.get("wayfinder-haptics"), "off");
 const before = vibrations.length;
-run('vibrate("listen")');
+run('vibrate("left")');
 assert.equal(vibrations.length, before);
 assert.equal("haptics" in run("settings"), false);
 elements.get("#setting-haptics").checked = true;
@@ -228,10 +232,25 @@ elements.get("#setting-haptics").listeners.change();
 assert.equal(run('vibrate("done")'), true);
 
 // On iPhone, a short buzz is one tick and a long buzz is a run of ticks.
-assert.equal(JSON.stringify(run("tickTimes(PATTERNS.listen)")), "[0,160]");
-assert.equal(JSON.stringify(run("tickTimes(PATTERNS.problem)")), "[0,40,80,120,160,200,240,280,320,360,550,590,630,670,710,750,790,830,870,910]");
-assert.equal(JSON.stringify(run("tickTimes(PATTERNS.liveOn)")), "[0,190,230,270,310,350,390,430,470,510,550]");
-assert.equal(JSON.stringify(run("tickTimes(PATTERNS.liveOff)")), "[0,40,80,120,160,200,240,280,320,360,550]");
+// Left is two pairs, right is steady, and only the hazard is rapid.
+assert.equal(JSON.stringify(run("tickTimes(PATTERNS.left)")), "[0,140,460,600]");
+assert.equal(JSON.stringify(run("tickTimes(PATTERNS.right)")), "[0,280,560]");
+assert.equal(JSON.stringify(run("tickTimes(PATTERNS.hazard)")), "[0,140,280,420,560,700,840,980]");
+assert.equal(JSON.stringify(run("tickTimes(PATTERNS.problem)")), "[0,40,80,120,160,200,240,280,320,360,600,640,680,720,760,800,840,880,920,960]");
+// Directions map to patterns; ahead, back and none get no buzz; stop always buzzes.
+assert.equal(run('cueForDirection("left")'), "left");
+assert.equal(run('cueForDirection("arrived")'), "arrived");
+assert.equal(run('cueForDirection("stop")'), "hazard");
+assert.equal(run('cueForDirection("ahead")'), null);
+assert.equal(run('cueForDirection("none")'), null);
+elements.get("#setting-direction-buzzes").checked = false;
+elements.get("#setting-direction-buzzes").listeners.change();
+assert.equal(localStorageStore.get("wayfinder-direction-buzzes"), "off");
+assert.equal(run('cueForDirection("left")'), null);
+assert.equal(run('cueForDirection("stop")'), "hazard", "hazard buzzing can't be turned off with directions");
+elements.get("#setting-direction-buzzes").checked = true;
+elements.get("#setting-direction-buzzes").listeners.change();
+assert.equal(run('cueForDirection("left")'), "left");
 
 // Live mode: camera on, frames sent with the goal; quiet frames say nothing, hazards cut in.
 run("reset()");
@@ -250,18 +269,26 @@ assert.equal(liveCalls.length, 1);
 assert.equal(liveCalls[0].body.goal, "Find room 302.");
 assert.equal(liveCalls[0].body.frame.mimeType, "image/jpeg");
 assert.deepEqual(liveCalls[0].body.recent, []);
+run("stopVibration()");
+liveCalls[0].reply({ kind: "say", text: "Doorway ahead on your left.", direction: "left" });
+await tick();
+assert.equal(JSON.stringify(vibrations.at(-1)), "[60,80,60,260,60,80,60]", "a Live update going left gives the Left pattern");
+assert.equal(elements.get("#live-update").textContent, "Doorway ahead on your left.");
+run("session.cancelWait()");
+await tick(); await tick();
 const beforeQuiet = vibrations.length;
-liveCalls[0].reply({ kind: "quiet", text: "" });
+liveCalls.at(-1).reply({ kind: "quiet", text: "", direction: "none" });
 await tick();
 assert.equal(vibrations.length, beforeQuiet, "a quiet frame gives no buzz");
-assert.equal(elements.get("#live-update").textContent, "");
+assert.equal(elements.get("#live-update").textContent, "Doorway ahead on your left.");
 // Skip the wait between frames and answer the next one with a hazard.
 run("session.cancelWait()");
 await tick(); await tick();
-assert.equal(liveCalls.length, 2);
-liveCalls[1].reply({ kind: "hazard", text: "Stop. Chair directly ahead." });
+assert.equal(liveCalls.length, 3);
+assert.deepEqual(liveCalls[2].body.recent, ["Doorway ahead on your left."]);
+liveCalls[2].reply({ kind: "hazard", text: "Stop. Chair directly ahead.", direction: "stop" });
 await new Promise((resolve) => setTimeout(resolve, 80));
-assert.equal(JSON.stringify(vibrations.at(-1)), "[60,60,60,60,60,60,60,60,60,60,60]");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[80,60,80,60,80,60,80,60,80,60,80,60,80,60,80]");
 assert.equal(elements.get("#live-hazard").textContent, "Stop. Chair directly ahead.");
 // A hazard's buzzes can't be cut off by anything else, but a second hazard still plays.
 const afterHazard = vibrations.length;
@@ -270,7 +297,9 @@ assert.equal(run('vibrate("problem")'), false);
 assert.equal(vibrations.length, afterHazard);
 assert.equal(run('vibrate("hazard")'), true);
 // Opening Settings stops Live mode and releases the camera.
+run("stopVibration()");
 elements.get("#open-settings").listeners.click();
+assert.equal(JSON.stringify(vibrations.at(-1)), "[60]", "stopping Live mode yourself gives the Got it tap");
 assert.equal(run("isLive()"), false);
 assert.equal(stoppedTracks.length, 1);
 assert.equal(elements.get("#live-panel").hidden, true);
@@ -283,11 +312,32 @@ const patternButtons = elements.get("#pattern-list").children;
 assert.equal(patternButtons.length, run("MEANINGS.length"));
 assert.equal(patternButtons[0].children[0].textContent, "Got it");
 assert.equal(patternButtons.at(-1).children[0].textContent, "Stop");
-run("hazardUntil = 0");
+run("stopVibration()");
 patternButtons[1].listeners.click();
-assert.equal(JSON.stringify(vibrations.at(-1)), "[40,120,40]");
-assert.equal(run('patternDuration("listen")'), 200);
-assert.equal(run('vibrate("tap")'), false, "old pattern names are gone");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[60,80,60,260,60,80,60]");
+assert.equal(run('patternDuration("left")'), 660);
+for (const old of ["tap", "listen", "liveOn", "liveOff", "success", "warning"]) {
+  assert.equal(run(`vibrate("${old}")`), false, `old pattern "${old}" is gone`);
+}
+
+// Practice game: play a random pattern, pick its meaning, get right/wrong feedback.
+assert.equal(elements.get("#practice-choices").hidden, true);
+elements.get("#practice-play").listeners.click();
+const played = run("practice.current");
+assert.equal(run("MEANINGS.some(([name]) => name === practice.current)"), true);
+assert.equal(JSON.stringify(vibrations.at(-1)), JSON.stringify(run(`PATTERNS["${played}"]`)));
+assert.equal(elements.get("#practice-choices").hidden, false);
+assert.equal(elements.get("#practice-repeat").disabled, false);
+const choiceButtons = elements.get("#practice-choices").children;
+const rightIndex = run(`MEANINGS.findIndex(([name]) => name === "${played}")`);
+choiceButtons[rightIndex].listeners.click();
+assert.match(elements.get("#practice-feedback").textContent, /^Correct, that was .*\. 1 of 1 right\.$/);
+elements.get("#practice-play").listeners.click();
+assert.notEqual(run("practice.current"), played, "the same pattern isn't played twice in a row");
+const wrongIndex = run("MEANINGS.findIndex(([name]) => name !== practice.current)");
+choiceButtons[wrongIndex].listeners.click();
+assert.match(elements.get("#practice-feedback").textContent, /^Not quite: that was .*, not .*\. 1 of 2 right\.$/);
+assert.equal(elements.get("#practice-repeat").disabled, true);
 
 // The conversation cap still disables sending once reached.
 run('reset()');
@@ -302,4 +352,4 @@ const count = calls.length;
 run('sendMessage("One too many", [])');
 assert.equal(calls.length, count);
 
-console.log("PASS: Live mode, vibration feedback, photo queueing, multi-photo messages, settings persistence, retries, reset/cancellation, and conversation limits.");
+console.log("PASS: Live mode, direction buzzes, practice game, vibration feedback, photo queueing, multi-photo messages, settings persistence, retries, reset/cancellation, and conversation limits.");

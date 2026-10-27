@@ -2,8 +2,8 @@
 // frame and decides whether anything is worth saying. Most frames get no reply;
 // new useful information is spoken briefly, and hazards are spoken immediately
 // with their own vibration pattern. Kept separate from the photo-and-chat flow in app.js.
-import { speak, showStatus } from "./app_ui.js";
-import { vibrate, patternDuration } from "./haptics.js";
+import { speak, showStatus, cueThenSpeak } from "./app_ui.js";
+import { vibrate } from "./haptics.js";
 
 const INTERVAL_STORAGE_KEY = "wayfinder-live-interval";
 const INTERVAL_CHOICES = [3, 5, 8, 12]; // seconds between frames
@@ -76,18 +76,16 @@ function wait(ms, current) {
   });
 }
 
-function announce(kind, text) {
+function announce(kind, text, direction) {
   if (kind === "hazard") {
-    vibrate("hazard");
-    speak(text); // a hazard is spoken at once, together with its buzz
+    cueThenSpeak(text, "stop"); // rapid buzzing, spoken at once
     // Clearing first means a repeated warning is announced again by screen readers.
     liveHazard.textContent = "";
     setTimeout(() => { liveHazard.textContent = text; }, 50);
   } else {
-    vibrate("listen");
     liveHazard.textContent = "";
     liveUpdate.textContent = text;
-    speak(text, patternDuration("listen"));
+    cueThenSpeak(text, direction); // left/right/arrived buzz first, if any
   }
   // Speaking cancels anything older, so a hazard always cuts in.
 }
@@ -111,7 +109,7 @@ async function checkFrame(current, getSettings, getGoal) {
     current.failures = 0;
     if ((data.kind === "say" || data.kind === "hazard") && data.text) {
       current.recent = [...current.recent, data.text].slice(-RECENT_LIMIT);
-      announce(data.kind, data.text);
+      announce(data.kind, data.text, data.direction);
     }
   } catch (error) {
     if (session !== current) return;
@@ -127,7 +125,7 @@ async function checkFrame(current, getSettings, getGoal) {
 async function run(current, getSettings, getGoal) {
   while (session === current) {
     if (Date.now() - current.startedAt > MAX_LIVE_MS) {
-      stopLive("Live mode stopped after 10 minutes. Tap Live mode to continue.");
+      stopLive("Live mode stopped after 10 minutes. Tap Live mode to continue.", true);
       return;
     }
     const started = Date.now();
@@ -168,12 +166,12 @@ export async function startLive(getSettings, getGoal) {
   liveHazard.textContent = "";
   liveButton.setAttribute("aria-pressed", "true");
   liveButton.textContent = "Stop Live";
-  vibrate("liveOn");
+  vibrate("done");
   showStatus("Live mode on. Hold the phone at chest height, pointing ahead. Wayfinder speaks only when something changes.");
   run(current, getSettings, getGoal);
 }
 
-export function stopLive(message = "Live mode off.", failed = false) {
+export function stopLive(message = "Live mode off.", automatic = false) {
   const current = session;
   if (!current) return;
   session = null;
@@ -185,9 +183,15 @@ export function stopLive(message = "Live mode off.", failed = false) {
   livePanel.hidden = true;
   liveButton.setAttribute("aria-pressed", "false");
   liveButton.textContent = "Live mode";
-  // Stopping by choice, by locking the screen, or after 10 minutes is "Live mode off";
-  // stopping because something failed is a "problem".
-  vibrate(failed ? "problem" : "liveOff");
+  // Stopping by choice is confirmed with "Got it". Stopping by itself (a failure,
+  // the 10-minute limit, or the screen locking) is a "Problem", and is spoken too,
+  // since the user didn't ask for it.
+  if (automatic) {
+    vibrate("problem");
+    speak(message);
+  } else {
+    vibrate("done");
+  }
   showStatus(message);
 }
 
@@ -195,7 +199,7 @@ export function stopLive(message = "Live mode off.", failed = false) {
 if (typeof document !== "undefined" && document.addEventListener) {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && session) {
-      stopLive("Live mode stopped because Wayfinder left the screen. Tap Live mode to continue.");
+      stopLive("Live mode stopped because Wayfinder left the screen. Tap Live mode to continue.", true);
     }
   });
 }

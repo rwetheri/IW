@@ -1,6 +1,6 @@
 // Page details: students can read this after the conversation flow in app.js.
 import { describeError, MAX_CONVERSATION_MESSAGES, saveSettings } from "./app_helpers.js";
-import { hapticsSupported, hapticsEnabled, setHapticsEnabled, vibrate, MEANINGS } from "./haptics.js";
+import { hapticsSupported, hapticsEnabled, setHapticsEnabled, vibrate, MEANINGS, patternDuration, cueForDirection, directionBuzzesEnabled, setDirectionBuzzesEnabled, stopVibration } from "./haptics.js";
 
 // 1. Find the HTML elements we will update.
 const mainView = document.querySelector("#main-view");
@@ -76,7 +76,9 @@ function renderMessage(message) {
     speakAgain.type = "button";
     speakAgain.className = "speak-again";
     speakAgain.textContent = "Speak this again";
-    speakAgain.addEventListener("click", () => speak(message.text));
+    // Replays the direction buzz too: on iPhone a buzz right after a tap always plays,
+    // so this is the dependable way to feel a reply's direction.
+    speakAgain.addEventListener("click", () => cueThenSpeak(message.text, message.direction));
     article.append(speakAgain);
   }
   return article;
@@ -185,6 +187,15 @@ function syncLiveRegion() {
 speakToggle.addEventListener("change", syncLiveRegion);
 syncLiveRegion();
 
+// Play the reply's direction buzz (if any), then speak it, so the buzz says
+// which way before the words explain. A hazard is spoken at once with its buzz.
+export function cueThenSpeak(text, direction) {
+  const cue = cueForDirection(direction);
+  if (cue) vibrate(cue);
+  speak(text, cue && cue !== "hazard" ? patternDuration(cue) : 0);
+  return cue;
+}
+
 // delayMs lets the vibration finish first, so the buzz announces what kind of
 // message is coming and the words follow it rather than overlapping.
 let pendingSpeech = null;
@@ -213,6 +224,7 @@ const detailInput = document.querySelector("#setting-detail");
 const detailValueLabel = document.querySelector("#detail-value");
 const hapticsInput = document.querySelector("#setting-haptics");
 const hapticsNote = document.querySelector("#haptics-unsupported");
+const directionBuzzInput = document.querySelector("#setting-direction-buzzes");
 
 // A navigation style is required before the user can leave Settings the first
 // time; this just reflects that requirement in the two elements that show it.
@@ -242,6 +254,65 @@ function renderPatternList() {
 }
 renderPatternList();
 
+// --- Practice game --------------------------------------------------------------
+// Research on learning vibration patterns found that practice with right/wrong
+// feedback was the biggest help, especially for visually impaired users. Each
+// round plays a random pattern (right after a tap, so it plays on iPhone too)
+// and the user picks its meaning.
+const practicePlay = document.querySelector("#practice-play");
+const practiceRepeat = document.querySelector("#practice-repeat");
+const practiceChoices = document.querySelector("#practice-choices");
+const practiceFeedback = document.querySelector("#practice-feedback");
+const practice = { current: null, last: null, right: 0, total: 0 };
+
+function playPracticePattern() {
+  stopVibration();
+  vibrate(practice.current);
+}
+
+function choosePractice(name) {
+  if (!practice.current) {
+    practiceFeedback.textContent = "Tap Play a pattern first.";
+    return;
+  }
+  const label = (key) => MEANINGS.find(([n]) => n === key)[1];
+  practice.total += 1;
+  if (name === practice.current) {
+    practice.right += 1;
+    practiceFeedback.textContent = `Correct, that was ${label(name)}. ${practice.right} of ${practice.total} right.`;
+  } else {
+    practiceFeedback.textContent = `Not quite: that was ${label(practice.current)}, not ${label(name)}. ${practice.right} of ${practice.total} right.`;
+  }
+  practice.current = null;
+  practiceRepeat.disabled = true;
+}
+
+function renderPracticeChoices() {
+  practiceChoices.replaceChildren();
+  for (const [name, label] of MEANINGS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "practice-choice";
+    button.textContent = label;
+    button.addEventListener("click", () => choosePractice(name));
+    practiceChoices.append(button);
+  }
+}
+renderPracticeChoices();
+
+practicePlay.addEventListener("click", () => {
+  const options = MEANINGS.map(([name]) => name).filter((name) => name !== practice.last);
+  practice.current = options[Math.floor(Math.random() * options.length)];
+  practice.last = practice.current;
+  practiceChoices.hidden = false;
+  practiceRepeat.disabled = false;
+  practiceFeedback.textContent = "What did that mean? Choose below.";
+  playPracticePattern();
+});
+practiceRepeat.addEventListener("click", () => {
+  if (practice.current) playPracticePattern();
+});
+
 export function renderSettings(settings) {
   confidenceInput.checked = settings.confidenceLanguage;
   obstaclePhysicalInput.checked = settings.obstacles.physicalFeatures;
@@ -254,6 +325,9 @@ export function renderSettings(settings) {
   hapticsInput.checked = hapticsEnabled();
   hapticsInput.disabled = !hapticsSupported();
   hapticsNote.hidden = hapticsSupported();
+  directionBuzzInput.checked = directionBuzzesEnabled();
+  directionBuzzInput.disabled = !hapticsSupported();
+  practicePlay.disabled = !hapticsSupported();
   updateNavigationGate(settings);
 }
 
@@ -292,6 +366,9 @@ export function bindSettings(settings) {
     }
   });
   // Vibration is a device preference, stored on its own rather than sent to the server.
+  directionBuzzInput.addEventListener("change", () => {
+    setDirectionBuzzesEnabled(directionBuzzInput.checked);
+  });
   hapticsInput.addEventListener("change", () => {
     setHapticsEnabled(hapticsInput.checked);
     vibrate("done"); // lets the user feel the setting take effect

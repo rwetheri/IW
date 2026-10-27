@@ -104,3 +104,12 @@ select { font: inherit; font-size: max(16px, 1rem); padding: 10px; min-height: 4
 .pattern-button { display: block; text-align: left; background: white; color: #1c1c1c; border-color: #71866c; }
 .pattern-button strong { display: block; color: #2b4231; }
 .pattern-button span { display: block; font-size: 0.9rem; }
+
+/* Vibration practice game */
+.practice { margin-top: 12px; padding-top: 8px; border-top: 1px solid #c9cfc4; }
+.practice-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.practice-controls button { flex: 1; min-width: 140px; }
+#practice-repeat { background: white; color: #2b4231; }
+#practice-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.practice-choice { background: white; color: #2b4231; }
+#practice-feedback { font-weight: 600; min-height: 1.6em; }
