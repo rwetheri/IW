@@ -91,9 +91,13 @@ def check_access_code():
         return None
     offered = request.args.get("code")
     if offered is not None and hmac.compare_digest(offered, code):
+        # Lax, not Strict: Safari can drop Strict cookies when the link is opened from
+        # another app (such as the Camera after scanning the QR code), which locked
+        # phones out even with the right code. Cross-site posts are still blocked by
+        # check_origin below.
         response = redirect(request.path)
         response.set_cookie(ACCESS_COOKIE, code, max_age=60 * 60 * 24 * 30,
-                            httponly=True, samesite="Strict", secure=request.is_secure)
+                            httponly=True, samesite="Lax", secure=request.is_secure)
         return response
     # The app sends the code in a header; browsers use the cookie.
     offered = request.headers.get(ACCESS_HEADER) or request.cookies.get(ACCESS_COOKIE, "")
