@@ -372,6 +372,7 @@ class PhoneModeTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("wayfinder_access=abc123", response.headers["Set-Cookie"])
         self.assertIn("HttpOnly", response.headers["Set-Cookie"])
+        self.assertIn("SameSite=Lax", response.headers["Set-Cookie"])
         # The cookie is remembered for later page loads and API calls.
         self.assertEqual(self.get("/").status_code, 200)
         self.assertEqual(self.get("/api/status").status_code, 200)
