@@ -1,5 +1,5 @@
 import { preparePhoto, validateAnswer, startRequest, loadSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
-import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, unlockSpeech, renderSettings, bindSettings, showSettingsView, showMainView } from "./app_ui.js";
+import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, unlockSpeech, renderSettings, bindSettings, showSettingsView, showMainView, openAbout, showIntroOnce } from "./app_ui.js";
 import { vibrate } from "./haptics.js";
 import { startLive, stopLive, isLive, initLiveSettings } from "./live.js";
 
@@ -238,9 +238,15 @@ document.querySelector("#open-settings").addEventListener("click", () => {
   stopLive();
   showSettingsView(settings);
 });
-document.querySelector("#exit-settings").addEventListener("click", showMainView);
+document.querySelector("#exit-settings").addEventListener("click", () => {
+  showMainView();
+  showIntroOnce();
+});
+document.querySelector("#open-about").addEventListener("click", openAbout);
 if (!settings.navigationMode) {
   showSettingsView(settings);
+} else {
+  showIntroOnce();
 }
 
 // Load configuration from Python; the UI helper only displays it.
