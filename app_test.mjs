@@ -107,7 +107,7 @@ await tick();
 assert.equal(calls.length, 0);
 assert.equal(run("pendingPhotos.length"), 1);
 assert.equal(elements.get("#pending-photos").hidden, false);
-assert.equal(JSON.stringify(vibrations.at(-1)), "[15]", "a queued photo gives a short tap");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[40]", "a queued photo gives the done buzz");
 assert.equal(elements.get("#result-status").textContent, "1 photo ready to send.");
 
 // Sending a message attaches the queued photo and current settings.
@@ -126,13 +126,13 @@ assert.equal(elements.get("#result-status").textContent, "Asking Wayfinder\u2026
 assert.equal(elements.get("#result-status").scrolled, true);
 assert.equal(elements.get("#model-status").textContent, "Model: test-model. API key configured.");
 assert.equal(elements.get("#send-button").disabled, true);
-assert.equal(JSON.stringify(vibrations.at(-1)), "[15]", "Send gives a short tap");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[40]", "Send gives the done buzz");
 calls[0].reply("You're facing room 108. There's an elevator about 13 feet ahead on your right.", true, "revised");
 await tick();
 // The second-AI note is shown with the answer but never sent back to the server.
 const answerArticle = elements.get("#chat-messages").children.at(-1);
 assert.equal(answerArticle.children.some((child) => child.textContent === "Corrected by a second AI before you received it."), true);
-assert.equal(JSON.stringify(vibrations.at(-1)), "[40,100,40]", "an answer gives the success pattern");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[40,120,40]", "an answer gives the listen pattern");
 assert.equal(elements.get("#send-button").disabled, false);
 
 // After a reply, no extra hint is announced on top of it.
@@ -151,7 +151,7 @@ assert.equal(calls[1].body.messages[2].images.length, 0);
 assert.equal("verification" in calls[1].body.messages[1], false);
 calls[1].reply("Quota reached", false);
 await tick();
-assert.equal(JSON.stringify(vibrations.at(-1)), "[400,150,400]", "an error gives the warning pattern");
+assert.equal(JSON.stringify(vibrations.at(-1)), "[400,150,400]", "an error gives the problem pattern");
 assert.equal(elements.get("#retry-button").hidden, false);
 assert.equal(elements.get("#chat-error").hidden, false);
 
@@ -220,16 +220,18 @@ elements.get("#setting-haptics").checked = false;
 elements.get("#setting-haptics").listeners.change();
 assert.equal(localStorageStore.get("wayfinder-haptics"), "off");
 const before = vibrations.length;
-run('vibrate("success")');
+run('vibrate("listen")');
 assert.equal(vibrations.length, before);
 assert.equal("haptics" in run("settings"), false);
 elements.get("#setting-haptics").checked = true;
 elements.get("#setting-haptics").listeners.change();
-assert.equal(run('vibrate("tap")'), true);
+assert.equal(run('vibrate("done")'), true);
 
 // On iPhone, a short buzz is one tick and a long buzz is a run of ticks.
-assert.equal(JSON.stringify(run("tickTimes(PATTERNS.success)")), "[0,140]");
-assert.equal(JSON.stringify(run("tickTimes(PATTERNS.warning)")), "[0,40,80,120,160,200,240,280,320,360,550,590,630,670,710,750,790,830,870,910]");
+assert.equal(JSON.stringify(run("tickTimes(PATTERNS.listen)")), "[0,160]");
+assert.equal(JSON.stringify(run("tickTimes(PATTERNS.problem)")), "[0,40,80,120,160,200,240,280,320,360,550,590,630,670,710,750,790,830,870,910]");
+assert.equal(JSON.stringify(run("tickTimes(PATTERNS.liveOn)")), "[0,190,230,270,310,350,390,430,470,510,550]");
+assert.equal(JSON.stringify(run("tickTimes(PATTERNS.liveOff)")), "[0,40,80,120,160,200,240,280,320,360,550]");
 
 // Live mode: camera on, frames sent with the goal; quiet frames say nothing, hazards cut in.
 run("reset()");
@@ -261,6 +263,12 @@ liveCalls[1].reply({ kind: "hazard", text: "Stop. Chair directly ahead." });
 await new Promise((resolve) => setTimeout(resolve, 80));
 assert.equal(JSON.stringify(vibrations.at(-1)), "[60,60,60,60,60,60,60,60,60,60,60]");
 assert.equal(elements.get("#live-hazard").textContent, "Stop. Chair directly ahead.");
+// A hazard's buzzes can't be cut off by anything else, but a second hazard still plays.
+const afterHazard = vibrations.length;
+assert.equal(run('vibrate("done")'), false);
+assert.equal(run('vibrate("problem")'), false);
+assert.equal(vibrations.length, afterHazard);
+assert.equal(run('vibrate("hazard")'), true);
 // Opening Settings stops Live mode and releases the camera.
 elements.get("#open-settings").listeners.click();
 assert.equal(run("isLive()"), false);
@@ -269,6 +277,17 @@ assert.equal(elements.get("#live-panel").hidden, true);
 assert.equal(elements.get("#live-button").getAttribute("aria-pressed"), "false");
 elements.get("#exit-settings").listeners.click();
 elements.get("#chat-input").value = "";
+
+// Settings lists every pattern with its meaning, and each one can be felt.
+const patternButtons = elements.get("#pattern-list").children;
+assert.equal(patternButtons.length, run("MEANINGS.length"));
+assert.equal(patternButtons[0].children[0].textContent, "Got it");
+assert.equal(patternButtons.at(-1).children[0].textContent, "Stop");
+run("hazardUntil = 0");
+patternButtons[1].listeners.click();
+assert.equal(JSON.stringify(vibrations.at(-1)), "[40,120,40]");
+assert.equal(run('patternDuration("listen")'), 200);
+assert.equal(run('vibrate("tap")'), false, "old pattern names are gone");
 
 // The conversation cap still disables sending once reached.
 run('reset()');

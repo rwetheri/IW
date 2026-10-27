@@ -98,3 +98,9 @@ select { font: inherit; font-size: max(16px, 1rem); padding: 10px; min-height: 4
 @media (max-width: 600px) {
   .action-row { display: grid; grid-template-columns: 1fr 1fr; }
 }
+
+/* Vibration pattern practice list in Settings */
+#pattern-list { display: grid; gap: 8px; margin-bottom: 8px; }
+.pattern-button { display: block; text-align: left; background: white; color: #1c1c1c; border-color: #71866c; }
+.pattern-button strong { display: block; color: #2b4231; }
+.pattern-button span { display: block; font-size: 0.9rem; }

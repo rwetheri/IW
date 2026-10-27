@@ -1,6 +1,6 @@
 import { preparePhoto, validateAnswer, startRequest, loadSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
 import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, unlockSpeech, renderSettings, bindSettings, showSettingsView, showMainView, openAbout, showIntroOnce } from "./app_ui.js";
-import { vibrate } from "./haptics.js";
+import { vibrate, patternDuration } from "./haptics.js";
 import { startLive, stopLive, isLive, initLiveSettings } from "./live.js";
 
 // One conversation in memory. Starting over replaces this object.
@@ -86,11 +86,12 @@ async function sendMessage(text, images) {
     } else {
       showStatus("");
     }
-    vibrate("success");
-    speak(answer);
+    // Buzz first, then speak, so the pattern says what kind of message is coming.
+    vibrate("listen");
+    speak(answer, patternDuration("listen"));
   } catch (error) {
     if (activeConversation === conversation) {
-      vibrate("warning");
+      vibrate("problem");
       showError(error);
     }
   } finally {
@@ -111,7 +112,7 @@ document.querySelector("#take-photo").addEventListener("click", () => {
   // The phone's camera can't be used by Live mode and the photo camera at once.
   stopLive();
   if (pendingPhotos.length >= MAX_IMAGES_PER_MESSAGE) {
-    vibrate("warning");
+    vibrate("problem");
     showStatus(`You can attach up to ${MAX_IMAGES_PER_MESSAGE} photos to one message. Send or remove one first.`);
     return;
   }
@@ -127,12 +128,12 @@ imageInput.addEventListener("change", async () => {
       pendingPhotos.push(prepared);
       added += 1;
     } catch (error) {
-      vibrate("warning");
+      vibrate("problem");
       showError(error);
     }
   }
   if (added > 0) {
-    vibrate("tap");
+    vibrate("done");
     showStatus(`${pendingPhotos.length} photo${pendingPhotos.length === 1 ? "" : "s"} ready to send.`);
   }
   renderPendingPhotos(pendingPhotos, removePendingPhoto);
@@ -162,7 +163,7 @@ if (SpeechRecognitionClass) {
     showStatus("");
   });
   recognizer.addEventListener("error", () => {
-    vibrate("warning");
+    vibrate("problem");
     listening = false;
     chatSpeakButton.setAttribute("aria-pressed", "false");
   });
@@ -174,7 +175,7 @@ chatSpeakButton.addEventListener("click", () => {
     messageInput.focus();
     return;
   }
-  vibrate("tap");
+  vibrate("done");
   if (listening) {
     recognizer.stop();
     return;
@@ -194,7 +195,7 @@ chatForm.addEventListener("submit", (event) => {
   const text = messageInput.value;
   const images = pendingPhotos.map((entry) => entry.photo);
   if (text.trim() || images.length) {
-    vibrate("tap");
+    vibrate("done");
   }
   // iPhones only allow speech after a tap; this tap lets the reply be spoken later.
   unlockSpeech();
@@ -222,7 +223,7 @@ document.querySelector("#live-button").addEventListener("click", () => {
 });
 
 retryControl.addEventListener("click", () => {
-  vibrate("tap");
+  vibrate("done");
   unlockSpeech();
   sendMessage();
 });
