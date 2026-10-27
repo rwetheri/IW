@@ -297,6 +297,32 @@ class LiveModeTests(unittest.TestCase):
         for odd in ["Nothing new here!", "SAY:", "", None, "HAZARD: " + "x" * 700]:
             self.assertEqual(live.parse_live_reply(odd)["kind"], "quiet")
 
+    def test_repeated_updates_are_dropped(self):
+        recent = ["There's a doorway on your left.", "The hallway turns right ahead."]
+        self.assertTrue(live.is_repeat("Doorway on your left, about ten feet.", recent))
+        self.assertTrue(live.is_repeat("The hallway turns to the right.", recent))
+        self.assertFalse(live.is_repeat("Elevator doors on your right.", recent))
+        self.assertFalse(live.is_repeat("Room 302 sign straight ahead.", recent))
+        self.assertFalse(live.is_repeat("Anything.", []))
+
+        client = server.app.test_client()
+        replies = iter(["SAY: Doorway on your left, about ten feet.\nDIRECTION: left",
+                        "HAZARD: Stop. Chair directly ahead.",
+                        "SAY: Elevator doors on your right.\nDIRECTION: right"])
+        def fake_call(body, diagnostic=False, model=None, timeout=60):
+            return next(replies)
+        results = []
+        with patch.object(server, "call_gemini", fake_call):
+            for _ in range(3):
+                with client.post("/api/live", json=self.live_payload(recent=recent + ["Stop. Chair directly ahead."]),
+                                 base_url="http://127.0.0.1:4173") as response:
+                    results.append(response.get_json()["kind"])
+        self.assertEqual(results, ["quiet", "hazard", "say"], "repeats are dropped, hazards never are")
+
+    def test_prompts_ask_for_only_new_information(self):
+        self.assertIn("Say only what is new", gemini.build_system_prompt(default_settings()))
+        self.assertIn("getting closer to something already mentioned is not new", live.LIVE_RULES)
+
     def test_live_endpoint_skips_second_check_and_uses_short_timeout(self):
         seen = []
         def fake_call(body, diagnostic=False, model=None, timeout=60):
