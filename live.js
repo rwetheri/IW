@@ -3,7 +3,7 @@
 // new useful information is spoken briefly, and hazards are spoken immediately
 // with their own vibration pattern. Kept separate from the photo-and-chat flow in app.js.
 import { speak, showStatus } from "./app_ui.js";
-import { vibrate } from "./haptics.js";
+import { vibrate, patternDuration } from "./haptics.js";
 
 const INTERVAL_STORAGE_KEY = "wayfinder-live-interval";
 const INTERVAL_CHOICES = [3, 5, 8, 12]; // seconds between frames
@@ -79,15 +79,17 @@ function wait(ms, current) {
 function announce(kind, text) {
   if (kind === "hazard") {
     vibrate("hazard");
+    speak(text); // a hazard is spoken at once, together with its buzz
     // Clearing first means a repeated warning is announced again by screen readers.
     liveHazard.textContent = "";
     setTimeout(() => { liveHazard.textContent = text; }, 50);
   } else {
-    vibrate("tap");
+    vibrate("listen");
     liveHazard.textContent = "";
     liveUpdate.textContent = text;
+    speak(text, patternDuration("listen"));
   }
-  speak(text); // speaking cancels anything older, so a hazard always cuts in
+  // Speaking cancels anything older, so a hazard always cuts in.
 }
 
 async function checkFrame(current, getSettings, getGoal) {
@@ -115,7 +117,7 @@ async function checkFrame(current, getSettings, getGoal) {
     if (session !== current) return;
     current.failures += 1;
     if (current.failures >= MAX_FAILURES) {
-      stopLive(`Live mode stopped: ${error.name === "AbortError" ? "Wayfinder took too long to answer" : error.message}`);
+      stopLive(`Live mode stopped: ${error.name === "AbortError" ? "Wayfinder took too long to answer" : error.message}`, true);
     }
   } finally {
     clearTimeout(timeout);
@@ -145,7 +147,7 @@ export async function startLive(getSettings, getGoal) {
       audio: false,
     });
   } catch (error) {
-    vibrate("warning");
+    vibrate("problem");
     showStatus(error.name === "NotAllowedError"
       ? "Live mode needs camera permission. Allow the camera for this page and try again."
       : "Could not start the camera for Live mode.");
@@ -166,12 +168,12 @@ export async function startLive(getSettings, getGoal) {
   liveHazard.textContent = "";
   liveButton.setAttribute("aria-pressed", "true");
   liveButton.textContent = "Stop Live";
-  vibrate("tap");
+  vibrate("liveOn");
   showStatus("Live mode on. Hold the phone at chest height, pointing ahead. Wayfinder speaks only when something changes.");
   run(current, getSettings, getGoal);
 }
 
-export function stopLive(message = "Live mode off.") {
+export function stopLive(message = "Live mode off.", failed = false) {
   const current = session;
   if (!current) return;
   session = null;
@@ -183,7 +185,9 @@ export function stopLive(message = "Live mode off.") {
   livePanel.hidden = true;
   liveButton.setAttribute("aria-pressed", "false");
   liveButton.textContent = "Live mode";
-  vibrate(message === "Live mode off." ? "tap" : "warning");
+  // Stopping by choice, by locking the screen, or after 10 minutes is "Live mode off";
+  // stopping because something failed is a "problem".
+  vibrate(failed ? "problem" : "liveOff");
   showStatus(message);
 }
 

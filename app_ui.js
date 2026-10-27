@@ -1,6 +1,6 @@
 // Page details: students can read this after the conversation flow in app.js.
 import { describeError, MAX_CONVERSATION_MESSAGES, saveSettings } from "./app_helpers.js";
-import { hapticsSupported, hapticsEnabled, setHapticsEnabled, vibrate } from "./haptics.js";
+import { hapticsSupported, hapticsEnabled, setHapticsEnabled, vibrate, MEANINGS } from "./haptics.js";
 
 // 1. Find the HTML elements we will update.
 const mainView = document.querySelector("#main-view");
@@ -185,11 +185,19 @@ function syncLiveRegion() {
 speakToggle.addEventListener("change", syncLiveRegion);
 syncLiveRegion();
 
-export function speak(text) {
+// delayMs lets the vibration finish first, so the buzz announces what kind of
+// message is coming and the words follow it rather than overlapping.
+let pendingSpeech = null;
+export function speak(text, delayMs = 0) {
   if (!("speechSynthesis" in window) || !speakToggle.checked) return;
+  clearTimeout(pendingSpeech);
   window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  window.speechSynthesis.speak(utterance);
+  const say = () => window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  if (delayMs > 0) {
+    pendingSpeech = setTimeout(say, delayMs);
+  } else {
+    say();
+  }
 }
 
 // --- Settings panel --------------------------------------------------------
@@ -213,6 +221,26 @@ function updateNavigationGate(settings) {
   exitSettingsButton.disabled = !chosen;
   navRequiredNotice.hidden = chosen;
 }
+
+// "Feel each pattern" buttons in Settings, so users can learn the vocabulary
+// before they need it. Built from MEANINGS so the list and the app never disagree.
+const patternList = document.querySelector("#pattern-list");
+function renderPatternList() {
+  patternList.replaceChildren();
+  for (const [name, label, meaning] of MEANINGS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "pattern-button";
+    const title = document.createElement("strong");
+    title.textContent = label;
+    const description = document.createElement("span");
+    description.textContent = meaning;
+    button.append(title, description);
+    button.addEventListener("click", () => vibrate(name));
+    patternList.append(button);
+  }
+}
+renderPatternList();
 
 export function renderSettings(settings) {
   confidenceInput.checked = settings.confidenceLanguage;
@@ -266,7 +294,7 @@ export function bindSettings(settings) {
   // Vibration is a device preference, stored on its own rather than sent to the server.
   hapticsInput.addEventListener("change", () => {
     setHapticsEnabled(hapticsInput.checked);
-    vibrate("tap"); // lets the user feel the setting take effect
+    vibrate("done"); // lets the user feel the setting take effect
   });
   detailInput.addEventListener("input", () => {
     settings.detailLevel = Number(detailInput.value);

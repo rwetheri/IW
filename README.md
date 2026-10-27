@@ -75,10 +75,22 @@ the conversation and how the system prompt is built.
   the answer or replaces it with a corrected one. A short note appears under an answer only when the
   second AI corrected it or couldn't run; it is not read out automatically. If the second model fails or
   replies in an unexpected way, the original answer is used, so the check never blocks a reply.
-- **Vibration feedback.** A short buzz confirms each button press (Take Photo, Send, Chat / Speak,
-  Retry), two short buzzes mean Wayfinder's reply has arrived, and two long buzzes mean something
-  went wrong. It can be turned off under Settings → Vibration; the choice is stored on the device and
-  never sent to the server. See [Vibration on iPhone](#vibration-on-iphone) for its limits there.
+- **Vibration with a fixed meaning.** Each pattern means one thing everywhere in the app, and the
+  buzz always comes just before Wayfinder speaks:
+
+  | Pattern | Meaning |
+  | --- | --- |
+  | One short | Got it: a photo was added, a message sent, or Wayfinder is listening |
+  | Two short | Listen: Wayfinder is about to speak (a reply, or a Live mode update) |
+  | Short, then long | Live mode started |
+  | Long, then short | Live mode stopped |
+  | Two long | Problem: something didn't work |
+  | Six rapid | Stop: hazard ahead. Nothing else can interrupt it, and it's spoken immediately |
+
+  Short means normal, long means something's wrong, rapid means stop. Settings → Vibration lists
+  every pattern with a button to feel it, and a switch to turn vibration off. The choice is stored on
+  the device and never sent to the server. See [Vibration on iPhone](#vibration-on-iphone) for
+  limits there.
 - **Works in a phone browser.** The layout adapts to narrow screens, keeps the main buttons within
   thumb reach at the bottom, respects the iPhone notch, and avoids iOS's zoom-on-focus.
   `python3 server.py --phone` lets a phone on the same Wi-Fi open the app (see

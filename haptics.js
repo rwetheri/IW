@@ -17,17 +17,35 @@
 
 const STORAGE_KEY = "wayfinder-haptics";
 
-// Patterns in milliseconds: vibrate, pause, vibrate, ...
+// The vibration vocabulary. Each pattern means exactly one thing everywhere in
+// the app, and they are built from two parts so they are easy to learn:
+//   short buzzes = normal ("it worked", "listen")
+//   long buzzes  = something's wrong
+//   rapid buzzes = stop now
+// and Live mode starting/ending are mirror images of each other.
+// Patterns are in milliseconds: vibrate, pause, vibrate, ...
 // Short buzzes (under LONG_BUZZ_MS) are one tick on iPhone; long buzzes become
 // a run of ticks lasting about as long as the buzz.
 export const SHORT = 40;
 export const LONG = 400;
 export const PATTERNS = {
-  tap: [15],                      // a control was pressed: one quick tap
-  success: [SHORT, 100, SHORT],   // Wayfinder's answer arrived: two short
-  warning: [LONG, 150, LONG],     // something went wrong: two long
-  hazard: [60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60], // Live mode hazard: six rapid buzzes
+  done: [SHORT],                        // Got it: your tap worked (photo added, message sent, listening)
+  listen: [SHORT, 120, SHORT],          // Listen: Wayfinder is about to speak
+  liveOn: [SHORT, 150, LONG],           // Live mode started: short, then long
+  liveOff: [LONG, 150, SHORT],          // Live mode stopped: long, then short
+  problem: [LONG, 150, LONG],           // Problem: that didn't work, try again
+  hazard: [60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60], // Stop: hazard ahead, six rapid buzzes
 };
+
+// Plain-language meanings, in order from least to most urgent; Settings lists these.
+export const MEANINGS = [
+  ["done", "Got it", "One short buzz. Your tap worked: a photo was added, a message sent, or Wayfinder is listening."],
+  ["listen", "Listen", "Two short buzzes. Wayfinder is about to speak."],
+  ["liveOn", "Live mode on", "Short, then long. Live mode has started."],
+  ["liveOff", "Live mode off", "Long, then short. Live mode has stopped."],
+  ["problem", "Problem", "Two long buzzes. Something didn't work; check the screen or try again."],
+  ["hazard", "Stop", "Six rapid buzzes. A hazard is ahead. Nothing else can cut this one off."],
+];
 const LONG_BUZZ_MS = 100;
 const TICK_SPACING_MS = 40;
 
@@ -41,6 +59,18 @@ function isIOS() {
 }
 
 const useSwitchTick = !hasVibrationApi && isIOS();
+
+// Only a hazard is protected: while its buzzes are still playing, any other
+// pattern is skipped so the warning is never cut short. Otherwise the newest
+// pattern replaces whatever was playing.
+let hazardUntil = 0;
+let pendingTicks = [];
+
+// How long a pattern takes, so speech can start after the buzz, not on top of it.
+export function patternDuration(pattern) {
+  const steps = Array.isArray(pattern) ? pattern : PATTERNS[pattern];
+  return steps ? steps.reduce((total, ms) => total + ms, 0) : 0;
+}
 
 let enabled = loadEnabled();
 
@@ -104,20 +134,25 @@ export function tickTimes(steps) {
 }
 
 function playTicks(steps) {
+  pendingTicks.forEach(clearTimeout);
+  pendingTicks = [];
   for (const time of tickTimes(steps)) {
     if (time === 0) {
       switchTick();
     } else {
-      setTimeout(switchTick, time);
+      pendingTicks.push(setTimeout(switchTick, time));
     }
   }
 }
 
-// Play a named pattern ("tap", "success", "warning") or an array of milliseconds.
-export function vibrate(pattern = "tap") {
+// Play a named pattern from PATTERNS, or an array of milliseconds.
+export function vibrate(pattern = "done") {
   if (!enabled) return false;
   const steps = Array.isArray(pattern) ? pattern : PATTERNS[pattern];
   if (!steps || steps.length === 0) return false;
+  const now = Date.now();
+  if (pattern !== "hazard" && now < hazardUntil) return false;
+  hazardUntil = pattern === "hazard" ? now + patternDuration(steps) : 0;
   try {
     if (hasVibrationApi) {
       return nav.vibrate(steps);
