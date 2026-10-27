@@ -66,7 +66,9 @@ the conversation and how the system prompt is built.
   most two numbers, and don't repeat earlier information. The page announces only the newest
   reply instead of re-reading the conversation, doesn't add a hint after every answer, and when
   "Speak Wayfinder's replies aloud" is on, the conversation log stops announcing replies so a
-  screen-reader user doesn't hear each one twice.
+  screen-reader user doesn't hear each one twice. The model and data information is in an About popup,
+  which opens by itself on the first visit and from the About button after that, so the main screen
+  starts with the controls.
 - **Second-AI check.** When `VERIFIER_MODEL` is set, a different AI model reviews every answer
   before the user hears it. It sees the same photos, conversation, and settings, and looks for a
   missed hazard, left and right mixed up, invented details, or false certainty. It either approves

@@ -105,11 +105,15 @@ export function showModel(config) {
   const label = document.querySelector("#model-status");
   if (!config) {
     label.textContent = "Cannot reach the Wayfinder server. Make sure python3 server.py is running and this page's address matches the one it printed.";
+    // The About popup is usually closed, so problems are also shown on the main screen.
+    showError(new Error(label.textContent));
     return;
   }
   let keyStatus = "Server needs AI_SANDBOX_KEY in .env.";
   if (config.configured) {
     keyStatus = "API key configured.";
+  } else {
+    showError(new Error("The server needs AI_SANDBOX_KEY in .env before Wayfinder can answer."));
   }
   const checkStatus = config.verifierModel ? ` Answers are double-checked by ${config.verifierModel}.` : "";
   label.textContent = `Model: ${config.model}. ${keyStatus}${checkStatus}`;
@@ -279,6 +283,32 @@ export function showSettingsView(settings) {
   } else {
     exitSettingsButton.focus();
   }
+}
+
+// --- About popup ---------------------------------------------------------------
+// The model and data information lives in a popup instead of on the main screen,
+// so screen-reader users reach Take Photo without hearing three paragraphs first.
+// It opens by itself once, on the first visit, and from the About button after that.
+const aboutDialog = document.querySelector("#about-dialog");
+const INTRO_STORAGE_KEY = "wayfinder-intro-seen";
+
+export function openAbout() {
+  if (aboutDialog.open) return;
+  if (typeof aboutDialog.showModal === "function") {
+    aboutDialog.showModal(); // moves focus into the popup and blocks the page behind it
+  } else {
+    aboutDialog.open = true;
+  }
+}
+
+export function showIntroOnce() {
+  try {
+    if (localStorage.getItem(INTRO_STORAGE_KEY)) return;
+    localStorage.setItem(INTRO_STORAGE_KEY, "yes");
+  } catch {
+    // Storage unavailable: show it this time anyway.
+  }
+  openAbout();
 }
 
 export function showMainView() {

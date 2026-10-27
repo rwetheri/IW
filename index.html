@@ -15,7 +15,10 @@
   <main id="main-view">
     <header class="top-bar">
       <h1>Wayfinder</h1>
-      <button id="open-settings" type="button">Settings</button>
+      <div class="top-buttons">
+        <button id="open-about" type="button">About</button>
+        <button id="open-settings" type="button">Settings</button>
+      </div>
     </header>
     <p class="tagline">Take a photo of what's around you and ask where to go. Wayfinder describes the space and helps you navigate it.</p>
 
@@ -25,8 +28,8 @@
       <p id="live-update" class="live-update"></p>
     </section>
 
-    <aside aria-label="Model and data information">
-      <p id="model-status" role="status">Checking the AI Sandbox connection…</p>
+    <dialog id="about-dialog" aria-labelledby="about-title">
+      <h2 id="about-title">About Wayfinder</h2>
       <p>Descriptions come from a model hosted through Princeton's AI Sandbox; it does not run
         on your device. Photos you take are sent there to be described, and each message sends
         your photos and the entire conversation again.</p>
@@ -35,7 +38,11 @@
       <p>Wayfinder describes what a camera can see. It can misread a photo or miss something
         out of frame. Move carefully, use your cane or other mobility aids as usual, and treat
         descriptions as a supplement to your own judgment, not a replacement for it.</p>
-    </aside>
+      <p id="model-status" class="hint">Checking the AI Sandbox connection…</p>
+      <form method="dialog">
+        <button id="close-about" type="submit">Close</button>
+      </form>
+    </dialog>
 
     <div id="chat-messages" role="log" aria-label="Conversation" aria-live="polite"></div>
     <p id="result-status" role="status">Take a photo of your surroundings, or type a question, to begin.</p>

@@ -90,6 +90,15 @@ assert.equal(elements.get("#nav-mode-required").hidden, true);
 elements.get("#exit-settings").listeners.click();
 assert.equal(elements.get("#main-view").hidden, false);
 assert.equal(elements.get("#settings-view").hidden, true);
+// The info popup opens by itself once, on first reaching the main screen, then only from About.
+assert.equal(elements.get("#about-dialog").open, true);
+assert.equal(localStorageStore.get("wayfinder-intro-seen"), "yes");
+elements.get("#about-dialog").open = false;
+run("showIntroOnce()");
+assert.equal(elements.get("#about-dialog").open, false);
+elements.get("#open-about").listeners.click();
+assert.equal(elements.get("#about-dialog").open, true);
+elements.get("#about-dialog").open = false;
 
 // Taking a photo queues it without sending anything yet.
 elements.get("#image-input").files = [{ type: "image/jpeg", size: 100 }];
