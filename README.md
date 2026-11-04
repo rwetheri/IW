@@ -71,11 +71,13 @@ the conversation and how the system prompt is built.
   which opens by itself on the first visit and from the About button after that, so the main screen
   starts with the controls.
 - **Second-AI check.** When `VERIFIER_MODEL` is set, a different AI model reviews every answer
-  before the user hears it. It sees the same photos, conversation, and settings, and looks for a
-  missed hazard, left and right mixed up, invented details, or false certainty. It either approves
-  the answer or replaces it with a corrected one. A short note appears under an answer only when the
-  second AI corrected it or couldn't run; it is not read out automatically. If the second model fails or
-  replies in an unexpected way, the original answer is used, so the check never blocks a reply.
+  before the user hears it, against the same photos, conversation, and settings. It approves by
+  default and may only correct three clear mistakes: a missed hazard directly in the user's path,
+  a wrong direction (left/right or ahead/behind swapped), or an invented fact such as a room number
+  or sign that isn't there. It must name the reason (`REVISED (hazard): …`); a revision without one
+  is ignored, so it can't rewrite answers for style, length, or vague doubts. Each correction is
+  printed in the server's terminal with the before and after, and a short note appears under the
+  answer. If the second model fails or replies in an unexpected way, the original answer is used.
 - **Vibration designed from haptics research.** Six patterns, each with one meaning everywhere in
   the app. A direction buzz plays just before Wayfinder speaks; replies without a direction don't
   buzz, since the words are the signal.

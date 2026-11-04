@@ -211,7 +211,7 @@ class VerificationTests(unittest.TestCase):
         return call, calls
 
     def test_off_without_a_different_model(self):
-        call, calls = self.reviewer("REVISED: nope")
+        call, calls = self.reviewer("REVISED (hazard): nope")
         for env in [ENV, {**ENV, "VERIFIER_MODEL": "gpt-4o"}, {**ENV, "VERIFIER_MODEL": "off"}]:
             with self.subTest(env=env), patch.dict(os.environ, env, clear=True):
                 self.assertEqual(verify.verify_answer(payload(), "Door ahead.", call), ("Door ahead.", "off"))
@@ -230,20 +230,36 @@ class VerificationTests(unittest.TestCase):
         self.assertTrue(messages[-1]["content"][0]["text"].endswith("Door ahead."))
 
     def test_revision_replaces_the_draft(self):
-        call, _ = self.reviewer("REVISED: Stop. There is a step down right in front of you.")
+        call, _ = self.reviewer("REVISED (hazard): Stop. There is a step down right in front of you.")
         with patch.dict(os.environ, self.env):
             self.assertEqual(verify.verify_answer(payload(), "Walk forward.", call),
                              ("Stop. There is a step down right in front of you.", "revised"))
 
+    def test_revisions_need_a_safety_reason(self):
+        for reply in ["REVISED: Walk forward carefully, the floor may be uneven.",
+                      "REVISED (style): Walk straight ahead.",
+                      "REVISED (certainty): It might be a door."]:
+            call, _ = self.reviewer(reply)
+            with self.subTest(reply=reply), patch.dict(os.environ, self.env):
+                self.assertEqual(verify.verify_answer(payload(), "Walk forward.", call), ("Walk forward.", "approved"))
+        call, _ = self.reviewer("REVISED (direction): Turn right at the doorway.\nDIRECTION: right")
+        with patch.dict(os.environ, self.env), patch("builtins.print"):
+            self.assertEqual(verify.verify_answer(payload(), "Turn left at the doorway.\nDIRECTION: left", call),
+                             ("Turn right at the doorway.\nDIRECTION: right", "revised"))
+
+    def test_review_prompt_defaults_to_approval(self):
+        self.assertIn("Your default is APPROVED", verify.REVIEW_PROMPT)
+        self.assertIn("If you're unsure, approve", verify.REVIEW_PROMPT)
+
     def test_failures_and_odd_replies_keep_the_draft(self):
         for reply, failure in [(None, errors.APIError(504, "timed out")), ("Looks fine to me!", None),
-                               ("REVISED:", None), ("", None)]:
+                               ("REVISED (hazard):", None), ("", None)]:
             call, _ = self.reviewer(reply, failure)
             with self.subTest(reply=reply), patch.dict(os.environ, self.env):
                 self.assertEqual(verify.verify_answer(payload(), "Walk forward.", call), ("Walk forward.", "unavailable"))
 
     def test_chat_endpoint_uses_the_second_model(self):
-        answers = iter(["Walk forward.\nDIRECTION: ahead", "REVISED: Stop. Chair directly ahead.\nDIRECTION: stop"])
+        answers = iter(["Walk forward.\nDIRECTION: ahead", "REVISED (hazard): Stop. Chair directly ahead.\nDIRECTION: stop"])
         models = []
         def fake_call(body, diagnostic=False, model=None, timeout=60):
             models.append(model)
