@@ -106,8 +106,26 @@ def write_label_template(folder, labels_path):
 
 
 def read_labels(folder, labels_path):
-    with open(labels_path, newline="") as file:
-        rows = [row for row in csv.DictReader(file) if (row.get("photo") or "").strip()]
+    with open(labels_path, newline="", encoding="utf-8-sig") as file:
+        reader = csv.DictReader(file)
+        fields = [name.strip().lower() for name in (reader.fieldnames or [])]
+        rows = [{(k or "").strip().lower(): (v or "") for k, v in row.items()} for row in reader]
+    if "photo" not in fields:
+        raise SystemExit(f"{labels_path.name} needs a header row: photo,question,truth\n"
+                         f"Delete {labels_path.name} and run this again to get a fresh one.")
+    rows = [row for row in rows if row.get("photo", "").strip()]
+    # Photos added to the folder after labels.csv was made get a row, so none are skipped.
+    listed = {row["photo"].strip() for row in rows}
+    new_photos = [p.name for p in photo_files(folder) if p.name not in listed]
+    if new_photos:
+        with open(labels_path, "a", newline="") as file:
+            writer = csv.writer(file)
+            for name in new_photos:
+                writer.writerow([name, "What's in front of me? Is there a sign or room number?", ""])
+        raise SystemExit(f"Added {len(new_photos)} photo(s) to {labels_path.name} that weren't in it yet:\n  "
+                         + "\n  ".join(new_photos) + "\nFill in their 'truth', then run this again.")
+    if not rows:
+        raise SystemExit(f"{labels_path.name} has no photos, and there are no photos in {folder}.")
     missing = [row["photo"] for row in rows if not (folder / row["photo"].strip()).exists()]
     if missing:
         raise SystemExit("These photos in labels.csv aren't in the folder: " + ", ".join(missing))
@@ -286,6 +304,11 @@ def main(argv=None):
             result["iteration1"] = (answer.get("text") or "").strip()
             result["iteration1_error"] = answer.get("error")
             result["iteration1_seconds"] = answer.get("seconds")
+    failed = [r for r in results if r.get("error")]
+    if failed:
+        print(f"\n{len(failed)} of {len(results)} photos failed. First error: {failed[0]['error']}")
+        if len(failed) == len(results):
+            print("Nothing to review until this is fixed. Check AI_SANDBOX_KEY, SANDBOX_MODEL, and VERIFIER_MODEL in .env.")
     times = write_results(results, folder / "results")
     print("\nTiming (median seconds):")
     for name, value in times.items():
