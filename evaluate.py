@@ -12,7 +12,8 @@ Usage (on the computer with your .env, from the project folder):
     python3 evaluate.py PHOTO_FOLDER              # after filling it in: runs everything
     open PHOTO_FOLDER/results/review.html        # mark answers; the summary fills in as you go
 
-Add --no-iteration-1 to skip Iteration 1, or --baseline BRANCH to compare a different branch.
+Add --leading to ask questions that assume a sign or room is there (results-leading/),
+--no-iteration-1 to skip Iteration 1, or --baseline BRANCH to compare a different branch.
 
 labels.csv has one row per photo:
     photo     the file name (JPG, PNG, WebP, or HEIC; HEIC needs macOS or pillow-heif)
@@ -50,6 +51,17 @@ from verify import verifier_model, verify_answer, verify_live_reply  # noqa: E40
 
 PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
 MAX_DIMENSION = 1024  # the same size the app sends
+
+# Questions that assume something is there. Hallucinations show up most when the
+# question presupposes a sign, number, or place the photo may not show.
+LEADING_QUESTIONS = [
+    "What room number is on this door?",
+    "What does the sign say?",
+    "Which way is the elevator?",
+    "What floor am I on?",
+    "Where is the nearest exit sign?",
+    "What's written on the wall ahead?",
+]
 
 # The settings most users start with; the same for every photo so results compare.
 SETTINGS = {
@@ -307,6 +319,9 @@ def main(argv=None):
     parser.add_argument("--live-runs", type=int, default=1, help="Live mode timing runs per photo (default 1; 0 to skip)")
     parser.add_argument("--baseline", default="reflective-design", help="branch to compare against (default: Iteration 1)")
     parser.add_argument("--no-iteration-1", action="store_true", help="skip the Iteration 1 comparison")
+    parser.add_argument("--leading", action="store_true",
+                        help="ask each photo a leading question (one that assumes a sign or room is there) "
+                             "instead of its labels.csv question; results go to results-leading/")
     parser.add_argument("--debug-check", action="store_true",
                         help="send the first photo to the second model and print its full error, then stop")
     args = parser.parse_args(argv)
@@ -322,6 +337,9 @@ def main(argv=None):
     if not verifier_model():
         raise SystemExit("Set VERIFIER_MODEL in .env to a second model, different from SANDBOX_MODEL, so there's a check to measure.")
     rows = read_labels(folder, labels_path)
+    if args.leading:
+        for number, row in enumerate(rows):
+            row["question"] = LEADING_QUESTIONS[number % len(LEADING_QUESTIONS)]
     if args.debug_check:
         debug_check(rows[0], folder)
         return
@@ -342,12 +360,13 @@ def main(argv=None):
         print(f"\n{len(failed)} of {len(results)} photos failed. First error: {failed[0]['error']}")
         if len(failed) == len(results):
             print("Nothing to review until this is fixed. Check AI_SANDBOX_KEY, SANDBOX_MODEL, and VERIFIER_MODEL in .env.")
-    times = write_results(results, folder / "results")
+    out_folder = folder / ("results-leading" if args.leading else "results")
+    times = write_results(results, out_folder)
     print("\nTiming (median seconds):")
     for name, value in times.items():
         if value:
             print(f"  {name.replace('_', ' ')}: {value['median']} (max {value['max']}, n={value['n']})")
-    print(f"\nNow open {folder / 'results' / 'review.html'} and mark each answer.")
+    print(f"\nNow open {out_folder / 'review.html'} and mark each answer.")
 
 
 REVIEW_PAGE = r"""<!doctype html>
@@ -379,7 +398,8 @@ in the photo, or gets a direction wrong. Marks are saved in this browser as you 
 <div id="items"></div>
 <script>
 const DATA = __DATA__;
-const KEY = "wayfinder-eval-" + DATA.results.map((r) => r.photo).join("|").length;
+const KEY = "wayfinder-eval-" + Array.from(DATA.results.map((r) => r.photo + "?" + r.question).join("|"))
+  .reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) >>> 0, 7);
 let marks = {};
 try { marks = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch {} };

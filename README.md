@@ -460,6 +460,10 @@ It also times chat replies and Live mode with and without the check.
 
 `results/results.csv` has the raw answers and `results/timing.json` the timing.
 
+Add `--leading` to ask each photo a question that assumes something is there ("What room number
+is on this door?", "What does the sign say?"), which is where models tend to invent things. Those
+results go to `results-leading/`, so a neutral run and a leading run can be reported side by side.
+
 ## Diagnostics
 
 ```sh
