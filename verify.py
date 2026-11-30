@@ -17,6 +17,7 @@ from live import LIVE_RULES, build_live_body, parse_live_reply
 DEFAULT_VERIFIER_TIMEOUT_SECONDS = 30
 # Live mode sends a new frame every few seconds, so its check gets a much shorter limit.
 LIVE_VERIFIER_TIMEOUT_SECONDS = 8
+LIVE_REVIEW_MAX_TOKENS = 1000
 
 REVIEW_PROMPT = """You are a safety reviewer for Wayfinder, an assistant that guides a blind or \
 low-vision user through an indoor space using photos from their phone. Another AI model wrote \
@@ -193,6 +194,9 @@ def build_live_review_body(payload, result):
     body["messages"].append({"role": "user", "content": [
         {"type": "text", "text": "Draft Live mode reply to review:\n\n" + format_live_reply(result)},
     ]})
+    # Live mode's own 200-token limit is too tight for some reviewers (newer models can
+    # spend part of it reasoning before they answer), so the review gets more room.
+    body["max_tokens"] = LIVE_REVIEW_MAX_TOKENS
     return body
 
 

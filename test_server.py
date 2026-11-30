@@ -416,6 +416,8 @@ class LiveModeTests(unittest.TestCase):
                 model, timeout, system = seen[1]
                 self.assertEqual((model, timeout), ("claude-sonnet", verify.LIVE_VERIFIER_TIMEOUT_SECONDS))
                 self.assertIn("Live mode", system)
+                body = verify.build_live_review_body(self.live_payload(), {"kind": "quiet", "text": "", "direction": "none"})
+                self.assertEqual(body["max_tokens"], verify.LIVE_REVIEW_MAX_TOKENS)
                 self.assertIn("LIVE MODE", system)
 
     def test_live_reviewer_can_raise_a_missed_hazard(self):
