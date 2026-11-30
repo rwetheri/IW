@@ -107,9 +107,14 @@ def write_label_template(folder, labels_path):
 
 def read_labels(folder, labels_path):
     with open(labels_path, newline="", encoding="utf-8-sig") as file:
-        reader = csv.DictReader(file)
-        fields = [name.strip().lower() for name in (reader.fieldnames or [])]
-        rows = [{(k or "").strip().lower(): (v or "") for k, v in row.items()} for row in reader]
+        lines = file.read().splitlines(keepends=True)
+    # Numbers can add the table's name as a first line when exporting ("labels"), so the
+    # header is the first line whose first cell is "photo".
+    start = next((i for i, line in enumerate(lines)
+                  if line.split(",")[0].strip().strip('"').lower() == "photo"), 0)
+    reader = csv.DictReader(lines[start:])
+    fields = [name.strip().lower() for name in (reader.fieldnames or [])]
+    rows = [{(k or "").strip().lower(): (v or "") for k, v in row.items()} for row in reader]
     if "photo" not in fields:
         raise SystemExit(f"{labels_path.name} needs a header row: photo,question,truth\n"
                          f"Delete {labels_path.name} and run this again to get a fresh one.")
