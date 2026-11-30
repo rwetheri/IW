@@ -69,7 +69,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Wayfinder takes photos and, in Live mode, watches the camera to describe the space around you.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Wayfinder uses the microphone when you speak a question with Chat / Speak.</string>
+	<string>Wayfinder uses the microphone when you tap Speak to ask a question out loud.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Wayfinder turns your spoken questions into text.</string>
 	<key>NSLocalNetworkUsageDescription</key>

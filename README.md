@@ -341,7 +341,7 @@ You need a Mac with Xcode, an iPhone and its cable, and a free Apple Account.
    `conda install -c conda-forge nodejs`.
 3. **Build the app project** in the Wayfinder folder:
    ```sh
-   git checkout ios-app
+   git checkout main
    npm install
    npm run sync     # copies the web files into the app; run again after changing them
    npm run open     # opens the project in Xcode
@@ -359,6 +359,16 @@ You need a Mac with Xcode, an iPhone and its cable, and a free Apple Account.
    The app can't use the self-signed HTTPS certificate, so plain HTTP is used on your local
    network. In the app, open Settings, paste the printed link (including `?code=`) under
    **Server**, and tap **Save link**. Allow **Local Network** access when asked.
+
+**After pulling new code**, rebuild the app's copy of the web files, then press ▶ in Xcode again:
+```sh
+git pull origin main
+npm install      # only needed when package.json changed, harmless otherwise
+npm run sync
+```
+Restart the server too (`python3 server.py --phone --no-https`) so it runs the new Python code.
+For the second-AI check, `.env` needs `VERIFIER_MODEL` set to a model other than `SANDBOX_MODEL`
+(for example `claude-sonnet-5-5`); without it, answers aren't checked.
 
 With a free Apple Account the app stops opening after 7 days; connect the iPhone and press ▶
 in Xcode again. A paid Apple Developer account ($99 a year) lasts a year and allows TestFlight.
