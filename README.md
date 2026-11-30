@@ -470,6 +470,12 @@ It also times chat replies and Live mode with and without the check.
 
 `results/results.csv` has the raw answers and `results/timing.json` the timing.
 
+Each run also writes `compare.html`: a blind side-by-side of Iteration 1's answer and Iteration
+4's final answer. The two are labeled A and B in a random order per photo; you tick whether each
+states something that isn't there, misses something important, or is clear and easy to act on,
+and pick the more useful one. The summary reveals which was which and shows each one's median
+reply time.
+
 Add `--leading` to ask each photo a question that assumes something is there ("What room number
 is on this door?", "What does the sign say?"), which is where models tend to invent things. Those
 results go to `results-leading/`, so a neutral run and a leading run can be reported side by side.

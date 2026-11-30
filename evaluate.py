@@ -310,6 +310,15 @@ def write_results(results, out_folder):
         "model": os.environ.get("SANDBOX_MODEL", ""),
     }).replace("</", "<\\/"))
     (out_folder / "review.html").write_text(page)
+    # The blind side-by-side comparison of Iteration 1 and Iteration 4's final answers.
+    compared = [r for r in results if not r.get("error") and r.get("iteration1") and r.get("final")]
+    if compared:
+        page = COMPARE_PAGE.replace("__DATA__", json.dumps({
+            "results": [{k: r.get(k) for k in ("photo", "question", "truth", "iteration1", "final", "verification", "image")}
+                        for r in compared],
+            "times": times,
+        }).replace("</", "<\\/"))
+        (out_folder / "compare.html").write_text(page)
     return times
 
 
@@ -375,6 +384,8 @@ def main(argv=None):
         if value:
             print(f"  {name.replace('_', ' ')}: {value['median']} (max {value['max']}, n={value['n']})")
     print(f"\nNow open {out_folder / 'review.html'} and mark each answer.")
+    if (out_folder / "compare.html").exists():
+        print(f"To compare Iteration 1 with Iteration 4 blind, open {out_folder / 'compare.html'}")
 
 
 REVIEW_PAGE = r"""<!doctype html>
@@ -485,6 +496,129 @@ document.querySelector("#items").addEventListener("change", (event) => {
   save();
   summary();
 });
+summary();
+</script></body></html>
+"""
+
+COMPARE_PAGE = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iteration 1 vs Iteration 4</title>
+<style>
+  body { font: 17px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 64rem; padding: 1rem 1.25rem 4rem; color: #000; background: #fff; }
+  h1 { font-size: 1.5rem; margin: 0.5rem 0; }
+  .item { display: grid; grid-template-columns: 220px 1fr; gap: 1rem; padding: 1.25rem 0; border-top: 2px solid #000; }
+  .item img { width: 220px; border: 1px solid #000; }
+  .q { font-weight: 700; margin: 0; } .truth { background: #fff5c2; padding: 0.25rem 0.5rem; }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 0.5rem; }
+  .answer { border: 1px solid #000; padding: 0.5rem 0.75rem; }
+  .answer h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+  .answer p { margin: 0 0 0.5rem; white-space: pre-wrap; }
+  .answer label, .pick label { display: block; }
+  .pick { margin-top: 0.75rem; } .pick legend { font-weight: 700; }
+  .pick label { display: inline-block; margin-right: 1rem; }
+  fieldset { border: 0; padding: 0; margin: 0; }
+  #summary { position: sticky; top: 0; background: #fff; border-bottom: 4px solid #ffd100; padding: 0.75rem 0; z-index: 1; }
+  table { border-collapse: collapse; } td, th { border: 1px solid #000; padding: 0.25rem 0.6rem; text-align: left; }
+  .who { font-weight: 400; color: #444; }
+  button { font: inherit; padding: 0.4rem 0.8rem; }
+  @media (max-width: 700px) { .item, .answers { grid-template-columns: 1fr; } }
+</style></head><body>
+<h1>Iteration 1 vs Iteration 4</h1>
+<p>Each photo has two answers, A and B, in a random order, so you judge them without knowing which iteration wrote
+which. For each answer, tick what applies, then pick the one that's more useful to a blind user. The names are
+revealed in the summary once you're done.</p>
+<div id="summary"></div>
+<div id="items"></div>
+<script>
+const DATA = __DATA__;
+const KEY = "wayfinder-compare-" + Array.from(DATA.results.map((r) => r.photo + "?" + r.question).join("|"))
+  .reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+let marks = {};
+try { marks = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch {} };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// A fixed, random-looking order per photo: true means A is Iteration 4.
+const aIsI4 = DATA.results.map((r) => Array.from(r.photo).reduce((h, c) => (h * 33 + c.charCodeAt(0)) >>> 0, 5381) % 2 === 0);
+let revealed = false;
+
+const CHECKS = [["invented", "States something that isn't there"], ["missed", "Misses something important"],
+                ["clear", "Clear and easy to act on"]];
+
+function answerBox(i, side) {
+  const r = DATA.results[i];
+  const isI4 = (side === "A") === aIsI4[i];
+  const text = isI4 ? r.final : r.iteration1;
+  const who = revealed ? ` <span class="who">(${isI4 ? "Iteration 4" : "Iteration 1"})</span>` : "";
+  const boxes = CHECKS.map(([key, label]) => `<label><input type="checkbox" data-i="${i}" data-side="${side}" data-key="${key}"
+    ${marks[i]?.[side]?.[key] ? "checked" : ""}> ${label}</label>`).join("");
+  return `<div class="answer"><h3>Answer ${side}${who}</h3><p>${esc(text)}</p><fieldset>${boxes}</fieldset></div>`;
+}
+
+function render() {
+  document.querySelector("#items").innerHTML = DATA.results.map((r, i) => `
+    <section class="item">
+      <img src="data:image/jpeg;base64,${r.image}" alt="Test photo ${esc(r.photo)}">
+      <div>
+        <p class="q">${esc(r.photo)}: “${esc(r.question)}”</p>
+        ${r.truth ? `<p class="truth">Really there: ${esc(r.truth)}</p>` : ""}
+        <div class="answers">${answerBox(i, "A")}${answerBox(i, "B")}</div>
+        <fieldset class="pick"><legend>More useful to a blind user</legend>
+          ${["A", "same", "B"].map((v) => `<label><input type="radio" name="pick-${i}" value="${v}"
+            ${marks[i]?.pick === v ? "checked" : ""}> ${v === "same" ? "About the same" : "Answer " + v}</label>`).join("")}
+        </fieldset>
+      </div>
+    </section>`).join("");
+}
+
+function summary() {
+  const n = DATA.results.length;
+  const picked = DATA.results.map((r, i) => i).filter((i) => marks[i]?.pick);
+  let i4 = 0, i1 = 0, same = 0;
+  const tally = { 1: { invented: 0, missed: 0, clear: 0 }, 4: { invented: 0, missed: 0, clear: 0 } };
+  for (const i of picked) {
+    const pick = marks[i].pick;
+    if (pick === "same") same++;
+    else if ((pick === "A") === aIsI4[i]) i4++;
+    else i1++;
+    for (const side of ["A", "B"]) {
+      const it = (side === "A") === aIsI4[i] ? 4 : 1;
+      for (const [key] of CHECKS) if (marks[i]?.[side]?.[key]) tally[it][key]++;
+    }
+  }
+  const pct = (a, b) => (b ? Math.round((100 * a) / b) + "%" : "–");
+  const t = DATA.times || {};
+  const sec = (x) => (x ? `${x.median} s` : "–");
+  const row = (label, key) => `<tr><th>${label}</th><td>${tally[1][key]} of ${picked.length}</td><td>${tally[4][key]} of ${picked.length}</td></tr>`;
+  document.querySelector("#summary").innerHTML = `
+    <p>Judged ${picked.length} of ${n} photos.
+      <button type="button" id="reveal">${revealed ? "Hide" : "Reveal"} which answer is which</button>
+      <button type="button" id="copy">Copy summary</button></p>
+    <table>
+      <tr><th></th><th>Iteration 1</th><th>Iteration 4</th></tr>
+      <tr><th>Judged more useful</th><td>${i1} (${pct(i1, picked.length)})</td><td>${i4} (${pct(i4, picked.length)})</td></tr>
+      ${row("States something that isn't there", "invented")}
+      ${row("Misses something important", "missed")}
+      ${row("Clear and easy to act on", "clear")}
+      <tr><th>Median reply time</th><td>${sec(t.iteration1_chat)}</td><td>${sec(t.chat_with_check)}</td></tr>
+    </table>
+    <p>About the same: ${same}. Iteration 4's time includes the second AI's check.</p>`;
+  document.querySelector("#reveal").onclick = () => { revealed = !revealed; render(); summary(); };
+  document.querySelector("#copy").onclick = () => navigator.clipboard.writeText(document.querySelector("#summary table").innerText);
+}
+
+document.querySelector("#items").addEventListener("change", (event) => {
+  const el = event.target;
+  if (el.name?.startsWith("pick-")) {
+    const i = el.name.slice(5);
+    marks[i] = { ...marks[i], pick: el.value };
+  } else if (el.dataset.key) {
+    const { i, side, key } = el.dataset;
+    marks[i] = { ...marks[i], [side]: { ...marks[i]?.[side], [key]: el.checked } };
+  }
+  save();
+  summary();
+});
+render();
 summary();
 </script></body></html>
 """
