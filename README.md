@@ -443,8 +443,10 @@ an update can arrive several seconds after the camera saw something.
 
 ## Measuring the challenger (`evaluate.py`)
 
-Runs your own test photos through Wayfinder and shows, side by side, the first model's answer
-(what you'd hear without the challenger) and the final answer after the second model's review.
+Runs your own test photos through Wayfinder and shows three answers side by side: Iteration 1's
+(the `reflective-design` branch, run from a temporary copy of that branch), Iteration 4's first
+answer (what you'd hear without the challenger), and Iteration 4's final answer after the second
+model's review. Add `--no-iteration-1` to skip Iteration 1.
 It also times chat replies and Live mode with and without the check.
 
 1. Put 20–30 photos in one folder (JPG, PNG, WebP, or iPhone HEIC on a Mac). Include photos

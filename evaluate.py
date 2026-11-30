@@ -1,8 +1,8 @@
 """Measure what the second AI (the challenger) actually does, using your own photos.
 
-For each photo, Wayfinder answers a question twice over: the first model's draft
-(what you'd hear without the challenger) and the final answer after the second
-model reviews it. It also times both, and times Live mode with and without the
+For each photo, three answers are compared: Iteration 1's (the reflective-design
+branch, no challenger), Iteration 4's first draft (what you'd hear without the
+challenger), and Iteration 4's final answer after the second model reviews it. It also times both, and times Live mode with and without the
 check. You then mark each answer right or wrong in a review page, and the page
 counts invented facts, catches, and wrong corrections for your slides.
 
@@ -11,6 +11,8 @@ Usage (on the computer with your .env, from the project folder):
     python3 evaluate.py PHOTO_FOLDER              # first run: writes PHOTO_FOLDER/labels.csv to fill in
     python3 evaluate.py PHOTO_FOLDER              # after filling it in: runs everything
     open PHOTO_FOLDER/results/review.html        # mark answers; the summary fills in as you go
+
+Add --no-iteration-1 to skip Iteration 1, or --baseline BRANCH to compare a different branch.
 
 labels.csv has one row per photo:
     photo     the file name (JPG, PNG, WebP, or HEIC; HEIC needs macOS or pillow-heif)
@@ -30,6 +32,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from pathlib import Path
@@ -114,6 +117,60 @@ def read_labels(folder, labels_path):
     return rows
 
 
+# Runs inside an extracted copy of an older iteration, so its gemini.py is the one imported.
+BASELINE_RUNNER = """
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+from gemini import build_request_body, call_gemini
+out = []
+for payload in json.load(sys.stdin):
+    started = time.perf_counter()
+    try:
+        text = call_gemini(build_request_body(payload))
+        out.append({"text": text, "seconds": time.perf_counter() - started})
+    except Exception as error:
+        out.append({"error": getattr(error, "message", str(error))})
+    print(".", end="", file=sys.stderr, flush=True)
+json.dump(out, sys.stdout)
+"""
+
+
+def extract_branch(branch, destination):
+    """Copy a branch's files (not its history) into destination, using git."""
+    repo = Path(__file__).resolve().parent
+    for ref in (branch, f"origin/{branch}"):
+        if subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref], cwd=repo, capture_output=True).returncode == 0:
+            break
+    else:
+        subprocess.run(["git", "fetch", "origin", branch], cwd=repo, capture_output=True)
+        ref = f"origin/{branch}"
+        if subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref], cwd=repo, capture_output=True).returncode != 0:
+            raise SystemExit(f"Can't find the {branch} branch. Run: git fetch origin {branch}")
+    archive = subprocess.run(["git", "archive", ref], cwd=repo, capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        try:
+            tar.extractall(destination, filter="data")
+        except TypeError:  # Python older than 3.12 without the filter backport
+            tar.extractall(destination)
+    return ref
+
+
+def run_baseline(branch, payloads):
+    """Ask an older iteration (no challenger) the same questions. Returns one dict per payload."""
+    with tempfile.TemporaryDirectory() as code, tempfile.TemporaryDirectory() as scripts:
+        ref = extract_branch(branch, code)
+        runner = Path(scripts) / "run_baseline.py"
+        runner.write_text(BASELINE_RUNNER)
+        print(f"Asking {ref} (Iteration 1) the same questions", end=" ", flush=True)
+        done = subprocess.run([sys.executable, str(runner), code], input=json.dumps(payloads), text=True,
+                              capture_output=True, env=os.environ.copy())
+        print()
+        if done.returncode != 0:
+            print("Iteration 1 couldn't run:\n" + done.stderr[-1500:])
+            return [{"error": "Iteration 1 couldn't run"} for _ in payloads]
+        return json.loads(done.stdout)
+
+
 def timed(function, *args, **kwargs):
     started = time.perf_counter()
     result = function(*args, **kwargs)
@@ -126,7 +183,7 @@ def run_photo(row, folder, live_runs):
     question = (row.get("question") or "").strip() or "What's in front of me?"
     payload = {"settings": SETTINGS, "messages": [{"role": "user", "text": question, "images": [image]}]}
     result = {"photo": row["photo"].strip(), "question": question, "truth": (row.get("truth") or "").strip(),
-              "image": image["data"]}
+              "image": image["data"], "payload": payload}
     try:
         raw, result["draft_seconds"] = timed(call_gemini, build_request_body(payload))
         draft, _ = split_setting(raw, SETTINGS)
@@ -165,6 +222,7 @@ def summarize_times(results):
         return {"median": round(statistics.median(values), 1), "max": round(max(values), 1), "n": len(values)}
     ok = [r for r in results if not r.get("error")]
     return {
+        "iteration1_chat": stats([r.get("iteration1_seconds") for r in results]),
         "chat_without_check": stats([r["draft_seconds"] for r in ok]),
         "chat_check_adds": stats([r["check_seconds"] for r in ok]),
         "chat_with_check": stats([r["draft_seconds"] + r["check_seconds"] for r in ok]),
@@ -177,16 +235,17 @@ def write_results(results, out_folder):
     out_folder.mkdir(exist_ok=True)
     with open(out_folder / "results.csv", "w", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow(["photo", "question", "truth", "draft (no check)", "final (with check)", "check result",
-                         "draft seconds", "check seconds", "error"])
+        writer.writerow(["photo", "question", "truth", "iteration 1", "iteration 4 draft (no check)",
+                         "iteration 4 final (with check)", "check result", "draft seconds", "check seconds", "error"])
         for r in results:
-            writer.writerow([r["photo"], r["question"], r["truth"], r.get("draft", ""), r.get("final", ""),
+            writer.writerow([r["photo"], r["question"], r["truth"], r.get("iteration1", ""), r.get("draft", ""), r.get("final", ""),
                              r.get("verification", ""), round(r.get("draft_seconds", 0), 2),
                              round(r.get("check_seconds", 0), 2), r.get("error", "")])
     times = summarize_times(results)
     (out_folder / "timing.json").write_text(json.dumps(times, indent=2))
     page = REVIEW_PAGE.replace("__DATA__", json.dumps({
-        "results": [{k: r.get(k) for k in ("photo", "question", "truth", "draft", "final", "verification", "error", "image")}
+        "results": [{k: r.get(k) for k in ("photo", "question", "truth", "iteration1", "iteration1_error", "draft", "final",
+                                           "verification", "error", "image")}
                     for r in results],
         "times": times,
         "checker": verifier_model(),
@@ -200,6 +259,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("folder", type=Path, help="folder of test photos")
     parser.add_argument("--live-runs", type=int, default=1, help="Live mode timing runs per photo (default 1; 0 to skip)")
+    parser.add_argument("--baseline", default="reflective-design", help="branch to compare against (default: Iteration 1)")
+    parser.add_argument("--no-iteration-1", action="store_true", help="skip the Iteration 1 comparison")
     args = parser.parse_args(argv)
     folder = args.folder.expanduser().resolve()
     if not folder.is_dir():
@@ -219,6 +280,12 @@ def main(argv=None):
         result = run_photo(row, folder, args.live_runs)
         print(result.get("error") or result["verification"], flush=True)
         results.append(result)
+    if not args.no_iteration_1:
+        payloads = [r["payload"] for r in results]
+        for result, answer in zip(results, run_baseline(args.baseline, payloads)):
+            result["iteration1"] = (answer.get("text") or "").strip()
+            result["iteration1_error"] = answer.get("error")
+            result["iteration1_seconds"] = answer.get("seconds")
     times = write_results(results, folder / "results")
     print("\nTiming (median seconds):")
     for name, value in times.items():
@@ -236,7 +303,7 @@ REVIEW_PAGE = r"""<!doctype html>
   .item { display: grid; grid-template-columns: 220px 1fr; gap: 1rem; padding: 1.25rem 0; border-top: 2px solid #000; }
   .item img { width: 220px; border: 1px solid #000; }
   .q { font-weight: 700; } .truth { background: #fff5c2; padding: 0.25rem 0.5rem; }
-  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 0.5rem; }
+  .answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin-top: 0.5rem; }
   .answer { border: 1px solid #000; padding: 0.5rem 0.75rem; }
   .answer h3 { margin: 0 0 0.25rem; font-size: 0.95rem; }
   .answer p { margin: 0 0 0.5rem; white-space: pre-wrap; }
@@ -268,6 +335,9 @@ function summary() {
   const done = DATA.results.filter((r, i) => !r.error && marks[i]?.draft && marks[i]?.final);
   const count = (f) => done.filter((r) => f(marks[DATA.results.indexOf(r)])).length;
   const draftWrong = count((m) => m.draft === "invented");
+  const hasI1 = DATA.results.some((r) => r.iteration1);
+  const i1Done = DATA.results.filter((r, i) => r.iteration1 && marks[i]?.i1).length;
+  const i1Wrong = DATA.results.filter((r, i) => r.iteration1 && marks[i]?.i1 === "invented").length;
   const caught = count((m) => m.draft === "invented" && m.final === "ok");
   const missed = count((m) => m.draft === "invented" && m.final === "invented");
   const broke = count((m) => m.draft === "ok" && m.final === "invented");
@@ -277,13 +347,15 @@ function summary() {
   document.querySelector("#summary").innerHTML = `
     <table>
       <tr><th>Photos marked</th><td>${done.length} of ${DATA.results.filter((r) => !r.error).length}</td></tr>
-      <tr><th>Answers with an invented fact, without the challenger</th><td>${draftWrong} (${pct(draftWrong, done.length)})</td></tr>
-      <tr><th>Answers with an invented fact, with the challenger</th><td>${finalWrong} (${pct(finalWrong, done.length)})</td></tr>
+      ${hasI1 ? `<tr><th>Iteration 1: answers with an invented fact</th><td>${i1Wrong} of ${i1Done} (${pct(i1Wrong, i1Done)})</td></tr>` : ""}
+      <tr><th>Iteration 4: answers with an invented fact, before the check</th><td>${draftWrong} of ${done.length} (${pct(draftWrong, done.length)})</td></tr>
+      <tr><th>Iteration 4: answers with an invented fact, after the check</th><td>${finalWrong} of ${done.length} (${pct(finalWrong, done.length)})</td></tr>
       <tr><th>Invented facts the challenger caught</th><td>${caught} of ${draftWrong} (${pct(caught, draftWrong)})</td></tr>
       <tr><th>Invented facts it missed</th><td>${missed}</td></tr>
       <tr><th>Correct answers it made wrong</th><td>${broke}</td></tr>
       <tr><th>Answers the challenger changed</th><td>${changed} of ${DATA.results.length}</td></tr>
-      <tr><th>Chat reply time, without / with the check</th><td>${sec(t.chat_without_check)} / ${sec(t.chat_with_check)}</td></tr>
+      ${hasI1 ? `<tr><th>Iteration 1 reply time</th><td>${sec(t.iteration1_chat)}</td></tr>` : ""}
+      <tr><th>Iteration 4 reply time, without / with the check</th><td>${sec(t.chat_without_check)} / ${sec(t.chat_with_check)}</td></tr>
       <tr><th>Live mode: model / check adds</th><td>${sec(t.live_without_check)} / ${sec(t.live_check_adds)}</td></tr>
     </table>
     <p>Models: ${esc(DATA.model || "SANDBOX_MODEL")} answers, ${esc(DATA.checker)} checks.
@@ -305,9 +377,12 @@ document.querySelector("#items").innerHTML = DATA.results.map((r, i) => `
       ${r.truth ? `<p class="truth">Really there: ${esc(r.truth)}</p>` : ""}
       ${r.error ? `<p class="error">Error: ${esc(r.error)}</p>` : `
       <div class="answers">
-        <div class="answer"><h3>Without the challenger</h3><p>${esc(r.draft)}</p>
+        ${r.iteration1 || r.iteration1_error ? `<div class="answer"><h3>Iteration 1</h3>
+          ${r.iteration1_error ? `<p class="error">${esc(r.iteration1_error)}</p>` : `<p>${esc(r.iteration1)}</p>
+          <fieldset><legend>This answer is</legend>${radios(i, "i1")}</fieldset>`}</div>` : ""}
+        <div class="answer"><h3>Iteration 4, before the check</h3><p>${esc(r.draft)}</p>
           <fieldset><legend>This answer is</legend>${radios(i, "draft")}</fieldset></div>
-        <div class="answer"><h3>With the challenger (${esc(r.verification)})</h3>
+        <div class="answer"><h3>Iteration 4, after the check (${esc(r.verification)})</h3>
           ${r.final === r.draft ? `<p class="same">Same as the first answer.</p>` : `<p>${esc(r.final)}</p>`}
           <fieldset><legend>This answer is</legend>${radios(i, "final")}</fieldset></div>
       </div>`}
@@ -315,7 +390,7 @@ document.querySelector("#items").innerHTML = DATA.results.map((r, i) => `
   </section>`).join("");
 
 document.querySelector("#items").addEventListener("change", (event) => {
-  const [which, i] = event.target.name.split("-");
+  const [which, i] = event.target.name.split("-");  // which: i1, draft, or final
   marks[i] = { ...marks[i], [which]: event.target.value };
   // When the challenger approved without changes, the two answers are identical: mark both.
   const r = DATA.results[i];
