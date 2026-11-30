@@ -91,7 +91,8 @@ def parse_review(text):
 
     A revision without one of REVISION_REASONS counts as approved, so the draft is kept.
     """
-    reply = (text or "").strip()
+    # Some models wrap the verdict in Markdown ("**APPROVED**"); the markers are dropped first.
+    reply = re.sub(r"\*+|`+", "", text or "").strip().lstrip("#> ").strip()
     if reply.upper().startswith("APPROVED"):
         return "approved", None, None
     match = _REVISION.match(reply)
@@ -107,6 +108,16 @@ def parse_review(text):
     return None, None, None
 
 
+# Why the most recent check came back "unavailable", for evaluate.py and the server log.
+last_failure = None
+
+
+def _unavailable(reason):
+    global last_failure
+    last_failure = reason
+    print(f"Second check unavailable: {reason}", flush=True)
+
+
 def verify_answer(payload, draft, call=None):
     """Return (final answer, verification status) for the browser.
 
@@ -119,7 +130,8 @@ def verify_answer(payload, draft, call=None):
     call = call or call_gemini
     try:
         review = call(build_review_body(payload, draft), model=model, timeout=verifier_timeout())
-    except APIError:
+    except APIError as error:
+        _unavailable(f"{model}: {error.message}")
         return draft, "unavailable"
     status, revision, reason = parse_review(review)
     if status == "approved":
@@ -129,6 +141,7 @@ def verify_answer(payload, draft, call=None):
         print(f"Second check revised an answer ({reason}).\n  Before: {' '.join(draft.split())}\n"
               f"  After:  {' '.join(revision.split())}", flush=True)
         return revision, "revised"
+    _unavailable(f"{model} replied in an unexpected format: {' '.join((review or '').split())[:200]!r}")
     return draft, "unavailable"
 
 
@@ -201,12 +214,14 @@ def verify_live_reply(payload, result, call=None):
     try:
         review = call(build_live_review_body(payload, result), model=model,
                       timeout=LIVE_VERIFIER_TIMEOUT_SECONDS)
-    except APIError:
+    except APIError as error:
+        _unavailable(f"{model}: {error.message}")
         return result, "unavailable"
     status, revision, reason = parse_review(review)
     if status == "approved":
         return result, "approved"
     if status != "revised":
+        _unavailable(f"{model} replied in an unexpected format: {' '.join((review or '').split())[:200]!r}")
         return result, "unavailable"
     revised = parse_live_reply(revision)
     if revised["kind"] == "quiet" and not revision.strip().upper().startswith("QUIET"):

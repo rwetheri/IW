@@ -456,6 +456,24 @@ class LiveModeTests(unittest.TestCase):
 
 
 
+class ReviewFormatTests(unittest.TestCase):
+    def test_markdown_wrapped_verdicts_are_read(self):
+        self.assertEqual(verify.parse_review("**APPROVED**")[0], "approved")
+        self.assertEqual(verify.parse_review("## Approved.")[0], "approved")
+        status, answer, reason = verify.parse_review("**REVISED (invented):** There's no sign for room #302.")
+        self.assertEqual((status, reason), ("revised", "invented"))
+        self.assertIn("#302", answer)
+
+    def test_unavailable_checks_say_why(self):
+        def failing(body, diagnostic=False, model=None, timeout=60):
+            raise errors.APIError(400, "Model not found.")
+        with patch.dict(os.environ, {**ENV, "VERIFIER_MODEL": "claude-sonnet-5-5"}):
+            self.assertEqual(verify.verify_answer(payload(), "Hi.", failing)[1], "unavailable")
+            self.assertIn("Model not found", verify.last_failure)
+            self.assertEqual(verify.verify_answer(payload(), "Hi.", lambda *a, **k: "Looks good!")[1], "unavailable")
+            self.assertIn("unexpected format", verify.last_failure)
+
+
 class PreferenceTests(unittest.TestCase):
     def test_older_settings_without_new_keys_still_work(self):
         prompt = gemini.build_system_prompt(default_settings())
