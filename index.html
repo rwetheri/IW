@@ -3,12 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#2b4231">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Wayfinder">
   <meta name="format-detection" content="telephone=no">
-  <title>Wayfinder — Indoor navigation</title>
+  <title>Wayfinder</title>
+  <link rel="preload" href="fonts/atkinson-hyperlegible-400.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -16,11 +18,10 @@
     <header class="top-bar">
       <h1>Wayfinder</h1>
       <div class="top-buttons">
-        <button id="open-about" type="button">About</button>
-        <button id="open-settings" type="button">Settings</button>
+        <button id="new-observation" type="button" class="quiet">Start over</button>
+        <button id="open-settings" type="button" class="quiet">Settings</button>
       </div>
     </header>
-    <p class="tagline">Take a photo of what's around you and ask where to go. Wayfinder describes the space and helps you navigate it.</p>
 
     <section id="live-panel" aria-label="Live mode" hidden>
       <video id="live-video" playsinline muted autoplay aria-hidden="true"></video>
@@ -28,21 +29,6 @@
       <p id="live-update" class="live-update"></p>
     </section>
 
-    <dialog id="about-dialog" aria-labelledby="about-title">
-      <h2 id="about-title">About Wayfinder</h2>
-      <p>Descriptions come from a model hosted through Princeton's AI Sandbox; it does not run
-        on your device. Photos you take are sent there to be described, and each message sends
-        your photos and the entire conversation again.</p>
-      <p>Wayfinder keeps your conversation in this tab's memory only. Refreshing or starting
-        over clears it.</p>
-      <p>Wayfinder describes what a camera can see. It can misread a photo or miss something
-        out of frame. Move carefully, use your cane or other mobility aids as usual, and treat
-        descriptions as a supplement to your own judgment, not a replacement for it.</p>
-      <p id="model-status" class="hint">Checking the AI Sandbox connection…</p>
-      <form method="dialog">
-        <button id="close-about" type="submit">Close</button>
-      </form>
-    </dialog>
 
     <div id="chat-messages" role="log" aria-label="Conversation" aria-live="polite"></div>
     <p id="result-status" role="status">Take a photo of your surroundings, or type a question, to begin.</p>
@@ -51,31 +37,28 @@
     <div id="suggestion" class="suggestion" role="group" aria-labelledby="suggestion-question" hidden>
       <p id="suggestion-question" aria-live="polite"></p>
       <div class="suggestion-buttons">
-        <button id="suggestion-yes" type="button">Yes, change it</button>
-        <button id="suggestion-no" type="button">No thanks</button>
+        <button id="suggestion-yes" type="button">Yes</button>
+        <button id="suggestion-no" type="button">No</button>
       </div>
       <p class="hint">You can also type or say yes or no.</p>
     </div>
 
-    <div id="pending-photos" aria-label="Photos ready to send" hidden></div>
-
-    <form id="chat-form">
-      <label for="chat-input">Ask a question, describe what you're sensing, or add a caption for your photo</label>
-      <textarea id="chat-input" rows="2" maxlength="4000"
-        placeholder="For example: I want to go to room 302."></textarea>
-      <div class="action-row">
-        <button id="take-photo" type="button">Take Photo</button>
-        <button id="chat-speak" type="button" aria-pressed="false">Chat / Speak</button>
-        <button id="send-button" type="submit">Send</button>
-        <button id="live-button" type="button" aria-pressed="false">Live mode</button>
-      </div>
-      <input id="image-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple hidden>
-    </form>
-    <div class="secondary-actions">
-      <button id="new-observation" type="button">Start over</button>
-      <label class="speak-toggle"><input id="speak-toggle" type="checkbox" checked> Speak Wayfinder's replies aloud</label>
+    <div class="dock">
+      <div id="pending-photos" aria-label="Photos ready to send" hidden></div>
+      <form id="chat-form">
+        <label for="chat-input">Ask Wayfinder</label>
+        <div class="message-row">
+          <textarea id="chat-input" rows="1" maxlength="4000" placeholder="Where do you want to go?"></textarea>
+          <button id="send-button" type="submit">Send</button>
+        </div>
+        <div class="action-row">
+          <button id="take-photo" type="button">Take photo</button>
+          <button id="chat-speak" type="button" aria-pressed="false">Speak</button>
+          <button id="live-button" type="button" aria-pressed="false">Live mode</button>
+        </div>
+        <input id="image-input" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" multiple hidden>
+      </form>
     </div>
-    <p class="note">Up to 20 messages per conversation. Your API key stays on the Python server. Text is also readable by your screen reader.</p>
   </main>
 
   <section id="quiz-view" class="quiz" aria-labelledby="quiz-question" hidden>
@@ -91,7 +74,7 @@
   <section id="settings-view" aria-label="Settings" hidden>
     <header class="top-bar">
       <h1>Settings</h1>
-      <button id="exit-settings" type="button">Exit Settings</button>
+      <button id="exit-settings" type="button">Done</button>
     </header>
 
     <fieldset id="server-settings" hidden>
@@ -207,7 +190,8 @@
         <option value="1.3">Faster</option>
         <option value="1.6">Fastest</option>
       </select>
-      <p class="hint">Only for Wayfinder's own voice. To hear replies through VoiceOver or a braille display instead, turn off "Speak Wayfinder's replies aloud" on the main screen.</p>
+      <label class="setting-row speak-toggle"><input id="speak-toggle" type="checkbox" checked> Read replies aloud in Wayfinder's voice
+        <span class="hint">Turn this off if you'd rather hear replies through VoiceOver or read them on a braille display.</span></label>
     </fieldset>
     <fieldset>
       <legend>Live mode</legend>
@@ -246,8 +230,27 @@
       </div>
       <p id="haptics-unsupported" class="hint" hidden>This browser can't vibrate. On iPhone, use the Wayfinder app for vibration.</p>
     </fieldset>
+    <fieldset>
+      <legend>About</legend>
+      <button id="open-about" type="button" class="quiet">About Wayfinder and your privacy</button>
+    </fieldset>
   </section>
 
+  <dialog id="about-dialog" aria-labelledby="about-title">
+    <h2 id="about-title">About Wayfinder</h2>
+    <p>Descriptions come from a model hosted through Princeton's AI Sandbox; it does not run
+      on your device. Photos you take are sent there to be described, and each message sends
+      your photos and the entire conversation again.</p>
+    <p>Wayfinder keeps your conversation in this tab's memory only. Refreshing or starting
+      over clears it.</p>
+    <p>Wayfinder describes what a camera can see. It can misread a photo or miss something
+      out of frame. Move carefully, use your cane or other mobility aids as usual, and treat
+      descriptions as a supplement to your own judgment, not a replacement for it.</p>
+    <p id="model-status" class="hint">Checking the AI Sandbox connection…</p>
+    <form method="dialog">
+      <button id="close-about" type="submit">Close</button>
+    </form>
+  </dialog>
   <script type="module" src="app.js"></script>
 </body>
 </html>

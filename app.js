@@ -215,6 +215,13 @@ imageInput.addEventListener("change", async () => {
 // the same Send button and message pipeline handles both.
 const messageInput = document.querySelector("#chat-input");
 const chatSpeakButton = document.querySelector("#chat-speak");
+// The message box starts one line tall and grows with what's typed or dictated.
+function fitMessageInput() {
+  if (!messageInput.style) return;
+  messageInput.style.height = "auto";
+  messageInput.style.height = `${Math.min(messageInput.scrollHeight + 4, 200)}px`;
+}
+messageInput.addEventListener("input", fitMessageInput);
 const SpeechRecognitionClass = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognizer = null;
 let listening = false;
@@ -226,6 +233,7 @@ if (SpeechRecognitionClass) {
   recognizer.addEventListener("result", (event) => {
     const transcript = Array.from(event.results).map((result) => result[0].transcript).join(" ");
     messageInput.value = messageInput.value ? `${messageInput.value} ${transcript}` : transcript;
+    fitMessageInput();
   });
   recognizer.addEventListener("end", () => {
     listening = false;
@@ -270,6 +278,7 @@ chatForm.addEventListener("submit", (event) => {
   // iPhones only allow speech after a tap; this tap lets the reply be spoken later.
   unlockSpeech();
   messageInput.value = "";
+  fitMessageInput();
   pendingPhotos = [];
   renderPendingPhotos(pendingPhotos, removePendingPhoto);
   sendMessage(text, images);

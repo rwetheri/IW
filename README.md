@@ -17,6 +17,7 @@ the conversation and how the system prompt is built.
 | File | Responsibility |
 | --- | --- |
 | `index.html` | Main chat view (take photo, chat/speak, conversation log) and the Settings view |
+| `fonts/` | Atkinson Hyperlegible (Braille Institute), regular and bold, with its license |
 | `styles.css` | Layout and high-contrast, large-touch-target styling |
 | `app.js` | Event listeners, conversation state, photo queueing, speech input/output, settings wiring, requests to Python |
 | `server.py` | Flask routes that serve the page and connect browser requests to the AI Sandbox |
@@ -47,7 +48,7 @@ the conversation and how the system prompt is built.
   (native HTML radios sharing one `name`, so only one can ever be selected) chooses whether
   Wayfinder describes the space and lets the user decide how to move, or gives direct movement
   instructions. This choice is required up front: on first launch (or after clearing storage) the
-  app opens directly into Settings, and `Exit Settings` stays disabled until one is picked.
+  app opens directly into Settings, and `Done` stays disabled until one is picked.
 - **Level-of-detail slider.** A 1–5 slider in Settings scales how much supporting detail Wayfinder
   includes. At every level, the system prompt tells the model to favor the shortest response that
   safely answers the need — extra detail is a burden for someone listening while walking, not a
@@ -55,11 +56,11 @@ the conversation and how the system prompt is built.
 - **Conversational and correctable.** The user can ask follow-up questions, disagree with a
   description, or say it doesn't match what they're sensing. The system prompt instructs the model
   to take that seriously, reconsider the photo, and revise rather than repeat its first answer.
-- **Photos and chat at any time.** Photos aren't gated behind an "upload first" step. `Take Photo`
+- **Photos and chat at any time.** Photos aren't gated behind an "upload first" step. `Take photo`
   queues up to 4 photos; they can be sent alone, with a typed caption, or attached to a question —
   and a conversation can freely mix photo-only, text-only, and photo-plus-text turns.
-- **Chat / Speak.** Typing works as usual. Where the browser supports the Web Speech API, the
-  `Chat / Speak` button also dictates into the text field by voice. Wayfinder's replies can be
+- **Speak.** Typing works as usual. Where the browser supports the Web Speech API, the
+  `Speak` button also dictates into the text field by voice. Wayfinder's replies can be
   spoken aloud automatically (toggle in the main view) via speech synthesis, in addition to being
   readable by the user's own screen reader through the page's `role="log"` live region.
 
@@ -73,7 +74,7 @@ the conversation and how the system prompt is built.
   with the single most important thing (a hazard first), give one movement step at a time, use at
   most two numbers, and don't repeat earlier information. The page announces only the newest
   reply instead of re-reading the conversation, doesn't add a hint after every answer, and when
-  "Speak Wayfinder's replies aloud" is on, the conversation log stops announcing replies so a
+  "Read replies aloud in Wayfinder's voice" (in Settings) is on, the conversation log stops announcing replies so a
   screen-reader user doesn't hear each one twice. The model and data information is in an About popup,
   which opens by itself on the first visit and from the About button after that, so the main screen
   starts with the controls.
@@ -385,6 +386,16 @@ an update can arrive several seconds after the camera saw something.
   seconds. As a backup, `is_continuation()` drops any update that only restates a standing ahead
   ("Continue forward down the hallway"), but keeps one that adds something new ("…the sign for
   room 302 is on your right"). Any turn, stop, arrival, or hazard ends the standing direction.
+- **Interface designed for low vision and screen readers** (`styles.css`). The look comes from
+  indoor wayfinding signage rather than app templates. Type is Atkinson Hyperlegible, the Braille
+  Institute's typeface for low-vision readers (bundled in `fonts/`, SIL Open Font License), and on
+  iPhone sizes start from the phone's text size setting. Colors are black on white, or white on
+  black in dark mode, with a deep signage blue for actions (at least 7:1 contrast) and caution
+  yellow for the focus ring and hazard warnings, like the high-contrast strips on stair edges.
+  Every action sits in one dock at the bottom of the screen, within thumb reach and in the same
+  place every time, and every control is at least 56 points tall. Wayfinder's replies are set
+  largest, since they're what the user came for. Forced-color (high contrast) modes and reduced
+  motion are respected.
 - **Setup quiz** (`quiz.js`). Opens by itself on first run, and from Settings ("Answer the setup
   questions again") after that. Seven questions, one per screen, each a heading that gets focus so
   VoiceOver reads it, with large answer buttons: mobility aid, usable vision, Wayfinder's voice or
@@ -423,7 +434,7 @@ an update can arrive several seconds after the camera saw something.
   The phone should point forward at chest height, realistically on a lanyard or chest mount.
   The page asks the phone to keep the screen on.
 - **Stopping.** Tap Stop Live. Live mode also stops when the screen locks or another app opens
-  (iPhones stop the camera then), when Settings, Take Photo, or Start over is used, after three
+  (iPhones stop the camera then), when Settings, Take photo, or Start over is used, after three
   failed frames in a row, and after 10 minutes, to protect battery and AI Sandbox quota.
 - **Cost.** At one frame every 5 seconds, 10 minutes is about 120 AI Sandbox requests.
 - **Privacy.** The camera captures continuously, including anyone nearby. Frames are sent to the AI

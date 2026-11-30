@@ -1,138 +1,258 @@
-/* Accessibility-first styling: large touch targets, strong contrast, visible focus. */
-* { box-sizing: border-box; }
-body { margin: 0; background: #fafaf7; color: #1c1c1c; font: 18px/1.6 system-ui, sans-serif; }
-main, #settings-view { max-width: 760px; margin: auto; padding: 20px; }
-.top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-h1 { margin: 0; font-size: 1.6rem; }
-.tagline { margin-top: 4px; color: #3a3a3a; }
-.top-buttons { display: flex; gap: 8px; }
-#open-about { background: white; color: #2b4231; }
-/* About popup */
-#about-dialog { max-width: 560px; width: calc(100% - 32px); max-height: calc(100% - 32px); overflow-y: auto;
-  border: 2px solid #2b4231; border-radius: 10px; padding: 20px; background: #fafaf7; color: #1c1c1c; font-size: 1rem; }
-#about-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
-#about-dialog h2 { margin-top: 0; font-size: 1.3rem; }
-#about-dialog form { margin-top: 16px; }
-#about-dialog #close-about { width: 100%; }
-a { color: #275b3c; }
+/* Wayfinder's look comes from indoor wayfinding signage, not from app templates:
+   - Type: Atkinson Hyperlegible, made by the Braille Institute for low-vision readers.
+   - Color: black on white (or white on black in dark mode), a deep signage blue for
+     actions, and caution yellow for focus and hazards, like the high-contrast strips
+     on stair edges and platform edges.
+   - Layout: one column, replies set large, and every action in a dock at the bottom,
+     within reach of the thumb, in the same place on every visit.
+   Sizes are in rem, so they grow with the phone's text size setting. */
 
-fieldset { border: 2px solid #444; border-radius: 8px; padding: 16px; margin: 0 0 20px; }
-legend { font-weight: 700; padding: 0 8px; font-size: 1.05rem; }
-.setting-row { display: block; padding: 10px 4px; font-size: 1rem; }
-.setting-row input { width: 22px; height: 22px; margin-right: 10px; vertical-align: middle; }
-.hint { color: #444; font-size: 0.9rem; margin: 4px 0 12px; }
-.slider-row { display: flex; align-items: center; gap: 12px; }
-.slider-row input[type="range"] { flex: 1; height: 32px; }
+@font-face {
+  font-family: "Atkinson Hyperlegible";
+  src: url("fonts/atkinson-hyperlegible-400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible";
+  src: url("fonts/atkinson-hyperlegible-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
 
-button { font: inherit; padding: 14px 18px; min-height: 48px; cursor: pointer; border: 2px solid #2b4231; border-radius: 8px; background: #2b4231; color: white; }
-button:disabled { opacity: .5; cursor: not-allowed; }
-#open-settings, #exit-settings { background: white; color: #2b4231; }
-.action-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-.action-row button { flex: 1; min-width: 120px; }
-#chat-speak[aria-pressed="true"] { background: #ae744b; border-color: #ae744b; }
-.secondary-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
-.secondary-actions #new-observation { background: white; color: #2b4231; }
-.speak-toggle { font-size: 0.95rem; }
-.speak-toggle input { width: 20px; height: 20px; vertical-align: middle; margin-right: 6px; }
-
-textarea { display: block; width: 100%; padding: 10px; margin: 10px 0; resize: vertical; font-size: 1rem; border: 2px solid #444; border-radius: 6px; }
-
-#pending-photos { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; padding: 10px; border: 2px dashed #71866c; border-radius: 8px; }
-.pending-photo { position: relative; }
-.pending-photo img { display: block; width: 84px; height: 84px; object-fit: cover; border-radius: 6px; }
-.pending-photo button { position: absolute; top: -10px; right: -10px; padding: 0; width: 28px; height: 28px; min-height: 28px; border-radius: 50%; font-size: 14px; line-height: 1; }
-
-#chat-messages { margin-top: 16px; }
-article { border-left: 4px solid #71866c; padding: 10px 16px; margin: 14px 0; background: white; border-radius: 0 8px 8px 0; }
-article.user { border-color: #ae744b; }
-article p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
-article .message-photos { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
-article .message-photos img { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; }
-article button.speak-again { font-size: 0.85rem; padding: 6px 10px; min-height: auto; background: white; color: #2b4231; }
-
-#chat-error { color: #922d20; font-weight: 600; }
-.required-hint { color: #922d20; font-weight: 600; }
-#exit-settings:disabled { opacity: .5; cursor: not-allowed; }
-.note { font-size: 13px; color: #444; }
-:focus-visible { outline: 4px solid #ae744b; outline-offset: 2px; }
-[hidden] { display: none !important; }
-
-/* --- Phones -------------------------------------------------------------- */
-/* Remove the 300 ms double-tap-zoom delay and the grey tap flash on buttons. */
-button, input, label, textarea { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-/* Keep content clear of the iPhone notch and home indicator. */
-body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); -webkit-text-size-adjust: 100%; }
-/* 16px or larger stops iOS Safari from zooming in when the text box is focused. */
-textarea { font-size: max(16px, 1rem); }
-
-@media (max-width: 600px) {
-  main, #settings-view { padding: 12px 14px; }
-  h1 { font-size: 1.4rem; }
-  /* Keep Take Photo / Speak / Send within thumb reach at the bottom of the screen. */
-  #chat-form {
-    position: sticky; bottom: 0; z-index: 2;
-    background: #fafaf7; margin: 0 -14px; padding: 8px 14px calc(8px + env(safe-area-inset-bottom));
-    border-top: 2px solid #c9cfc4;
+:root {
+  color-scheme: light dark;
+  --paper: #ffffff;
+  --ink: #000000;
+  --ink-soft: #3d3d3d;      /* secondary text: 10.6:1 on white */
+  --sign-blue: #0039a6;     /* actions: white on it is 10.6:1 */
+  --mist: #e9eef7;          /* Wayfinder's replies */
+  --edge: #ffd100;          /* caution yellow: focus ring and hazards */
+  --stop: #a8001c;          /* errors and stopping Live mode */
+  --line: #000000;
+  --radius: 6px;
+  --tap: 3.5rem;            /* at least 56px for every control */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #000000;
+    --ink: #ffffff;
+    --ink-soft: #cfcfcf;
+    --sign-blue: #1f56c9;   /* white on it is 7:1 */
+    --mist: #17202f;
+    --stop: #e04a5f;
+    --line: #ffffff;
   }
-  #chat-form label { font-size: 0.9rem; }
-  textarea { margin: 6px 0; }
-  .action-row { gap: 8px; margin-bottom: 4px; }
-  .action-row button { min-width: 0; min-height: 56px; padding: 12px 8px; }
-  .secondary-actions { flex-direction: column; align-items: stretch; }
-  .speak-toggle { padding: 8px 0; }
-  .setting-row { padding: 12px 2px; }
-  fieldset { padding: 12px; }
 }
 
-/* Note under an answer saying whether a second AI checked it. */
-article p.verification { font-size: 0.85rem; color: #3a3a3a; margin-top: 2px; }
+* { box-sizing: border-box; }
+/* On iPhone, start from the user's Dynamic Type size. */
+@supports (font: -apple-system-body) {
+  html { font: -apple-system-body; }
+}
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+  font-size: 1.1875rem;
+  line-height: 1.5;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+main, #settings-view, .quiz { max-width: 40rem; margin: 0 auto; padding: 0.75rem 1rem; }
+main { min-height: 100vh; display: flex; flex-direction: column; }
+[hidden] { display: none !important; }
+a { color: var(--ink); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 
-/* Live mode */
-#live-panel { margin: 12px 0; padding: 10px; border: 2px solid #2b4231; border-radius: 8px; background: white; }
-#live-video { display: block; width: 100%; max-height: 40vh; object-fit: cover; border-radius: 6px; background: #000; }
-.live-hazard:empty, .live-update:empty { margin: 0; padding: 0; }
-.live-hazard { margin: 10px 0 0; padding: 8px 10px; background: #922d20; color: white; font-weight: 700; font-size: 1.1rem; border-radius: 6px; }
-.live-update { margin: 10px 0 0; font-size: 1.05rem; }
-#live-button[aria-pressed="true"] { background: #922d20; border-color: #922d20; }
-select { font: inherit; font-size: max(16px, 1rem); padding: 10px; min-height: 48px; border: 2px solid #444; border-radius: 6px; background: white; }
-@media (max-width: 600px) {
-  .action-row { display: grid; grid-template-columns: 1fr 1fr; }
+/* --- Focus: a thick caution-yellow edge with a black core, visible on any background. */
+:focus-visible {
+  outline: 4px solid var(--edge);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #000;
+}
+.quiz h1:focus, #quiz-question:focus { outline: none; box-shadow: none; }
+
+/* --- Controls --------------------------------------------------------------- */
+button, select, input, textarea, label { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button {
+  font: inherit;
+  font-weight: 700;
+  min-height: var(--tap);
+  padding: 0.75rem 1.125rem;
+  border: 2px solid var(--sign-blue);
+  border-radius: var(--radius);
+  background: var(--sign-blue);
+  color: #ffffff;
+  cursor: pointer;
+}
+button.quiet,
+#exit-settings, .quiz-nav button, .suggestion-buttons button + button,
+#practice-repeat, .practice-choice, .pattern-button {
+  background: transparent;
+  color: var(--ink);
+  border-color: var(--line);
+}
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+@media (hover: hover) {
+  button:not(:disabled):hover { text-decoration: underline; text-underline-offset: 4px; }
 }
 
-/* Vibration pattern practice list in Settings */
-#pattern-list { display: grid; gap: 8px; margin-bottom: 8px; }
-.pattern-button { display: block; text-align: left; background: white; color: #1c1c1c; border-color: #71866c; }
-.pattern-button strong { display: block; color: #2b4231; }
-.pattern-button span { display: block; font-size: 0.9rem; }
+textarea, select, input[type="url"] {
+  font: inherit;
+  font-size: max(16px, 1em); /* 16px or more stops iOS zooming in on focus */
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.625rem 0.75rem;
+  min-height: var(--tap);
+}
+select { padding-right: 2rem; }
+::placeholder { color: var(--ink-soft); opacity: 1; }
 
-/* Vibration practice game */
-.practice { margin-top: 12px; padding-top: 8px; border-top: 1px solid #c9cfc4; }
-.practice-controls { display: flex; gap: 8px; flex-wrap: wrap; }
-.practice-controls button { flex: 1; min-width: 140px; }
-#practice-repeat { background: white; color: #2b4231; }
-#practice-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
-.practice-choice { background: white; color: #2b4231; }
-#practice-feedback { font-weight: 600; min-height: 1.6em; }
+/* --- Header ------------------------------------------------------------------ */
+.top-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.25rem 0 0.75rem; }
+.top-bar h1 { margin: 0; font-size: 1.375rem; }
+.top-buttons { display: flex; gap: 0.5rem; }
+.top-buttons button { padding: 0.5rem 0.75rem; white-space: nowrap; }
 
-/* Server link (iPhone app) */
-#server-link { display: block; width: 100%; padding: 10px; margin: 6px 0 10px; font-size: max(16px, 1rem); border: 2px solid #444; border-radius: 6px; }
+/* --- Conversation ------------------------------------------------------------ */
+#chat-messages { flex: 1; }
+article { margin: 0 0 1.25rem; }
+article > strong { display: block; font-size: 0.9375rem; color: var(--ink-soft); margin-bottom: 0.25rem; }
+article p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.25rem 0; }
+article.user p { font-size: 1.1875rem; }
+/* Wayfinder's replies are what the user came for, so they're set largest. */
+article.model {
+  background: var(--mist);
+  border-left: 6px solid var(--sign-blue);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 0.75rem 1rem;
+}
+article.model p { font-size: 1.375rem; line-height: 1.45; }
+article p.verification { font-size: 0.9375rem; line-height: 1.4; color: var(--ink-soft); margin-top: 0.5rem; }
+article .message-photos { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0.375rem 0; }
+article .message-photos img { width: 6rem; height: 6rem; object-fit: cover; border-radius: var(--radius); border: 2px solid var(--line); }
+article button.speak-again {
+  margin-top: 0.5rem; min-height: 2.75rem; padding: 0.375rem 0.75rem; font-size: 0.9375rem;
+  background: transparent; color: var(--ink); border-color: var(--line);
+}
+
+#result-status { color: var(--ink-soft); margin: 0.5rem 0; }
+#result-status:empty { display: none; }
+#chat-error { color: var(--stop); font-weight: 700; }
+#retry-button { margin-bottom: 0.75rem; }
+
+/* A setting suggested from the chat, waiting for yes or no. */
+.suggestion { margin: 0.5rem 0 1rem; padding: 0.875rem 1rem; border: 2px solid var(--line); border-radius: var(--radius); }
+.suggestion p { margin: 0 0 0.75rem; font-weight: 700; font-size: 1.25rem; }
+.suggestion .hint { font-weight: 400; font-size: 0.9375rem; margin: 0.625rem 0 0; }
+.suggestion-buttons { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+.suggestion-buttons button { flex: 1 1 8rem; }
+
+/* --- The dock: every action, always in the same place at the bottom ----------- */
+.dock {
+  position: sticky; bottom: 0; z-index: 2;
+  margin: 0 -1rem; padding: 0.625rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  background: var(--paper);
+  /* the caution-yellow edge, like a stair nosing, marks where the controls start */
+  border-top: 6px solid var(--edge);
+  box-shadow: 0 -2px 0 var(--line);
+}
+#chat-form label { display: block; font-weight: 700; font-size: 0.9375rem; margin-bottom: 0.25rem; }
+.message-row { display: flex; gap: 0.5rem; align-items: stretch; }
+.message-row textarea { flex: 1; resize: none; margin: 0; }
+.message-row button { flex: none; }
+.action-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-top: 0.5rem; }
+.action-row button { min-height: 4rem; padding: 0.5rem; line-height: 1.2; }
+#chat-speak[aria-pressed="true"] { background: var(--edge); border-color: var(--line); color: #000; }
+#live-button[aria-pressed="true"] { background: var(--stop); border-color: var(--stop); color: #fff; }
+
+#pending-photos { display: flex; gap: 0.75rem; flex-wrap: wrap; padding: 0.25rem 0 0.75rem; }
+.pending-photo { position: relative; }
+.pending-photo img { display: block; width: 4.5rem; height: 4.5rem; object-fit: cover; border-radius: var(--radius); border: 2px solid var(--line); }
+.pending-photo button {
+  position: absolute; top: -0.75rem; right: -0.75rem;
+  width: 2.75rem; height: 2.75rem; min-height: 2.75rem; padding: 0;
+  border-radius: 50%; font-size: 1.25rem; line-height: 1;
+  background: var(--paper); color: var(--ink); border-color: var(--line);
+}
+
+/* --- Live mode ----------------------------------------------------------------- */
+#live-panel { margin: 0 0 1rem; }
+#live-video { display: block; width: 100%; max-height: 38vh; object-fit: cover; border-radius: var(--radius); background: #000; }
+.live-hazard:empty, .live-update:empty { display: none; }
+/* Hazards use the universal caution colors: black on yellow, with a heavy black border. */
+.live-hazard {
+  margin: 0.75rem 0 0; padding: 0.75rem 1rem;
+  background: var(--edge); color: #000; border: 4px solid #000; border-radius: var(--radius);
+  font-weight: 700; font-size: 1.5rem; line-height: 1.25;
+}
+.live-update { margin: 0.75rem 0 0; font-size: 1.375rem; line-height: 1.45; }
+
+/* --- Dialog ---------------------------------------------------------------------- */
+#about-dialog {
+  max-width: 36rem; width: calc(100% - 2rem); max-height: calc(100% - 2rem); overflow-y: auto;
+  border: 2px solid var(--line); border-radius: var(--radius); padding: 1.25rem;
+  background: var(--paper); color: var(--ink);
+}
+#about-dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+#about-dialog h2 { margin-top: 0; font-size: 1.375rem; }
+#about-dialog form { margin-top: 1rem; }
+#about-dialog #close-about { width: 100%; }
+
+/* --- Settings ---------------------------------------------------------------------- */
+#settings-view .top-bar { position: sticky; top: 0; z-index: 2; background: var(--paper); padding-top: 0.5rem; border-bottom: 2px solid var(--line); margin-bottom: 1rem; }
+fieldset { border: 0; border-bottom: 2px solid var(--line); padding: 0 0 1.25rem; margin: 0 0 1.25rem; }
+fieldset:last-of-type { border-bottom: 0; }
+legend { font-weight: 700; font-size: 1.25rem; padding: 0; margin-bottom: 0.5rem; }
+.setting-row { display: block; padding: 0.625rem 0 0.625rem 2.25rem; position: relative; }
+.setting-row input[type="checkbox"], .setting-row input[type="radio"] {
+  position: absolute; left: 0; top: 0.75rem;
+  width: 1.5rem; height: 1.5rem; margin: 0; accent-color: var(--sign-blue);
+}
+label.setting-row[for] { padding-left: 0; }
+.setting-row .hint { display: block; margin: 0.125rem 0 0; }
+.hint { color: var(--ink-soft); font-size: 0.9375rem; line-height: 1.45; margin: 0.25rem 0 0.75rem; }
+.required-hint { color: var(--stop); font-weight: 700; }
+.slider-row { display: flex; align-items: center; gap: 0.75rem; }
+.slider-row input[type="range"] { flex: 1; height: 2.75rem; accent-color: var(--sign-blue); }
+#retake-quiz, #open-about { width: 100%; }
+#server-link { display: block; width: 100%; margin: 0.375rem 0 0.625rem; }
 code { font-size: 0.9em; overflow-wrap: anywhere; }
 
-/* --- Setup quiz: one question per screen, big answer buttons ---------------- */
-.quiz { max-width: 560px; margin: 0 auto; padding: 16px; }
-.quiz h1 { font-size: 1.6rem; margin: 8px 0; }
-.quiz h1:focus { outline: none; }
-.quiz-progress { color: #444; font-size: 0.95rem; margin: 0; }
-.quiz-choices { display: flex; flex-direction: column; gap: 14px; margin: 20px 0; }
-.quiz-choice { width: 100%; min-height: 72px; font-size: 1.2rem; text-align: left; padding: 16px 20px; }
-.quiz-nav { display: flex; justify-content: space-between; gap: 12px; }
-.quiz-nav button { background: white; color: #2b4231; }
-.quiz-nav button[hidden] { display: none; }
+/* Vibration patterns and practice */
+#pattern-list { display: grid; gap: 0.5rem; margin-bottom: 0.5rem; }
+.pattern-button { display: block; text-align: left; font-weight: 400; }
+.pattern-button strong { display: block; }
+.pattern-button span { display: block; font-size: 0.9375rem; color: var(--ink-soft); }
+.practice { margin-top: 0.75rem; }
+.practice-controls { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.practice-controls button { flex: 1 1 9rem; }
+#practice-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.625rem; }
+#practice-feedback { font-weight: 700; min-height: 1.6em; }
 
-/* --- A setting suggested from the chat, waiting for yes or no ---------------- */
-.suggestion { margin: 12px 0; padding: 12px; border: 2px solid #2b4231; border-radius: 8px; background: #eef3ee; }
-.suggestion p { margin: 0 0 10px; font-weight: 600; }
-.suggestion .hint { font-weight: normal; margin: 8px 0 0; }
-.suggestion-buttons { display: flex; gap: 12px; flex-wrap: wrap; }
-.suggestion-buttons button:last-child { background: white; color: #2b4231; }
-.setting-row .hint { display: block; margin: 4px 0 0 32px; }
+/* --- Setup quiz: one question per screen, big answer buttons --------------------- */
+.quiz { padding-top: 1.5rem; }
+.quiz-progress { color: var(--ink-soft); margin: 0; }
+.quiz h1 { font-size: 1.75rem; line-height: 1.2; margin: 0.375rem 0 0.5rem; }
+.quiz-choices { display: flex; flex-direction: column; gap: 0.75rem; margin: 1.25rem 0; }
+.quiz-choice { width: 100%; min-height: 4.5rem; font-size: 1.25rem; text-align: left; padding: 1rem 1.25rem; }
+.quiz-nav { display: flex; justify-content: space-between; gap: 0.75rem; }
+
+/* --- Larger screens: same column, a little more air ------------------------------ */
+@media (min-width: 40rem) {
+  main, #settings-view, .quiz { padding-left: 1.5rem; padding-right: 1.5rem; }
+  .dock { margin: 0 -1.5rem; padding-left: 1.5rem; padding-right: 1.5rem; }
+}
+
+/* --- Windows High Contrast and other forced-color modes keep their own colors. ---- */
+@media (forced-colors: active) {
+  .dock { border-top: 6px solid CanvasText; }
+  .live-hazard { border-color: CanvasText; }
+  :focus-visible { outline: 4px solid Highlight; box-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+}

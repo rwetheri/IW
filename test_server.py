@@ -544,6 +544,11 @@ class PreferenceTests(unittest.TestCase):
         client = server.app.test_client()
         with client.get("/quiz.js", base_url="http://127.0.0.1:4173") as response:
             self.assertEqual(response.status_code, 200)
+        for weight in ("400", "700"):
+            with client.get(f"/fonts/atkinson-hyperlegible-{weight}.woff2", base_url="http://127.0.0.1:4173") as response:
+                self.assertEqual(response.status_code, 200)
+        with client.get("/fonts/OFL.txt", base_url="http://127.0.0.1:4173") as response:
+            self.assertEqual(response.status_code, 404, "only the font files themselves are served")
 
 
 class DirectionTests(unittest.TestCase):

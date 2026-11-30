@@ -85,7 +85,8 @@ def status():
 @app.get("/<path:filename>")
 def page(filename="index.html"):
     # Serve only public files, never keys, Python source, or Git metadata.
-    if filename not in {"index.html", "app.js", "app_helpers.js", "app_ui.js", "haptics.js", "live.js", "quiz.js", "styles.css"}:
+    if filename not in {"index.html", "app.js", "app_helpers.js", "app_ui.js", "haptics.js", "live.js", "quiz.js", "styles.css",
+                        "fonts/atkinson-hyperlegible-400.woff2", "fonts/atkinson-hyperlegible-700.woff2"}:
         abort(404)
     return send_from_directory(app.root_path, filename)
 
