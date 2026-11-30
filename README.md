@@ -1,5 +1,9 @@
 # Wayfinder
 
+> **Iteration 1 of 4: Reflective Design.** Branches: `reflective-design` is Iteration 1; `adversarial-design` is Iteration 2; `value-sensitive` is Iteration 3; `main` is the latest version (Iteration 4).
+>
+> The first strategy was reflective design. The idea, from Sengers and colleagues, is to bring the hidden assumptions built into technology into the open, so they become conscious choices instead of defaults. The question for this iteration: *what if users could change what the AI assumes?* Wayfinder is a chat-based wayfinder: take a photo, ask a question, and follow up. Settings that most tools lock in place become choices: how much detail to hear, which kinds of obstacles to mention (like changes in flooring), whether to hedge uncertain claims, and whether Wayfinder describes the space or gives directions. Feedback at open studio pointed out the cost: every setting is one more thing to manage. Giving users control also gave them cognitive burden, a tension that runs through the rest of the project.
+
 Wayfinder is a photo-and-chat app that helps blind and low-vision users navigate unmapped indoor
 spaces. A user takes one or more photos of what's around them, optionally types or speaks a
 message, and gets a short, speakable description of the space, obstacles, and what to do next.
