@@ -1,5 +1,6 @@
-import { apiFetch, isApp, loadServer, preparePhoto, validateAnswer, startRequest, loadSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
+import { apiFetch, isApp, loadServer, preparePhoto, validateAnswer, startRequest, loadSettings, saveSettings, MAX_CONVERSATION_MESSAGES, MAX_IMAGES_PER_MESSAGE } from "./app_helpers.js";
 import { showModel, updatePage, showStatus, showError, clearPage, renderPendingPhotos, speak, unlockSpeech, renderSettings, bindSettings, showSettingsView, showMainView, openAbout, showIntroOnce, cueThenSpeak } from "./app_ui.js";
+import { startQuiz, quizDone } from "./quiz.js";
 import { vibrate } from "./haptics.js";
 import { startLive, stopLive, isLive, initLiveSettings } from "./live.js";
 
@@ -12,6 +13,7 @@ const settings = loadSettings();
 
 function reset() {
   stopLive();
+  clearSuggestion();
   if (conversation && conversation.request) {
     conversation.request.cancel();
   }
@@ -27,9 +29,71 @@ function removePendingPhoto(index) {
   renderPendingPhotos(pendingPhotos, removePendingPhoto);
 }
 
+// --- Settings suggested from the chat ------------------------------------------
+// When the user says something like "stop telling me about chairs", the server
+// returns a suggestion with a yes-or-no question. Nothing changes until the user
+// says yes, by button or by answering "yes" in the chat.
+const suggestionBox = document.querySelector("#suggestion");
+const suggestionQuestion = document.querySelector("#suggestion-question");
+let pendingSuggestion = null;
+
+function showSuggestion(suggestion) {
+  pendingSuggestion = suggestion;
+  suggestionQuestion.textContent = suggestion.question;
+  suggestionBox.hidden = false;
+}
+
+function clearSuggestion() {
+  pendingSuggestion = null;
+  suggestionBox.hidden = true;
+  suggestionQuestion.textContent = "";
+}
+
+function setByPath(target, key, value) {
+  const [group, name] = key.split(".");
+  if (name) {
+    target[group] = { ...target[group], [name]: value };
+  } else {
+    target[key] = value;
+  }
+}
+
+function answerSuggestion(accepted) {
+  if (!pendingSuggestion) return;
+  const suggestion = pendingSuggestion;
+  clearSuggestion();
+  if (accepted) {
+    setByPath(settings, suggestion.key, suggestion.value);
+    saveSettings(settings);
+    renderSettings(settings);
+    vibrate("done");
+    showStatus("Setting changed. You can change it back in Settings.");
+    speak("Done. You can change it back in Settings.");
+  } else {
+    showStatus("No change.");
+    speak("Okay, no change.");
+  }
+  document.querySelector("#chat-input").focus();
+}
+
+document.querySelector("#suggestion-yes").addEventListener("click", () => { unlockSpeech(); answerSuggestion(true); });
+document.querySelector("#suggestion-no").addEventListener("click", () => { unlockSpeech(); answerSuggestion(false); });
+
+const YES = /^(yes|yeah|yep|yup|sure|ok|okay|please do|do it|go ahead)\b[.!]*$/i;
+const NO = /^(no|nope|nah|no thanks|no thank you|don't|do not|leave it)\b[.!]*$/i;
+
 // Send the conversation (with any new text and photos) to Python, which adds
 // the key, includes the current settings in the prompt, and calls Gemini.
 async function sendMessage(text, images) {
+  // A plain "yes" or "no" right after a suggestion answers it instead of going to the AI.
+  if (pendingSuggestion && text !== undefined && !(images && images.length)) {
+    const reply = (text || "").trim();
+    if (YES.test(reply) || NO.test(reply)) {
+      answerSuggestion(YES.test(reply));
+      return;
+    }
+  }
+  if (text !== undefined || images !== undefined) clearSuggestion();
   const activeConversation = conversation;
   const requestInProgress = activeConversation.busy;
   const conversationIsFull = activeConversation.messages.length >= MAX_CONVERSATION_MESSAGES;
@@ -88,7 +152,13 @@ async function sendMessage(text, images) {
     }
     // Direction buzz first (left, right, arrived, or stop), then the words.
     // Replies without a direction get no buzz: the speech is the signal.
-    cueThenSpeak(answer, data.direction);
+    // A suggested setting is asked right after the reply, in the same breath.
+    if (data.suggestion && data.suggestion.question) {
+      showSuggestion(data.suggestion);
+      cueThenSpeak(`${answer} ${data.suggestion.question}`, data.direction);
+    } else {
+      cueThenSpeak(answer, data.direction);
+    }
   } catch (error) {
     if (activeConversation === conversation) {
       vibrate("problem");
@@ -244,7 +314,23 @@ document.querySelector("#exit-settings").addEventListener("click", () => {
   showIntroOnce();
 });
 document.querySelector("#open-about").addEventListener("click", openAbout);
-if (!settings.navigationMode || (isApp() && !loadServer())) {
+// The setup quiz chooses settings in a few questions. It opens by itself the first
+// time (unless the iPhone app still needs its server link), and from Settings after that.
+function afterQuiz({ openSettings }) {
+  renderSettings(settings);
+  if (openSettings || !settings.navigationMode) {
+    showSettingsView(settings);
+  } else {
+    showMainView();
+    showIntroOnce();
+  }
+}
+document.querySelector("#retake-quiz").addEventListener("click", () => startQuiz(settings, afterQuiz));
+if (isApp() && !loadServer()) {
+  showSettingsView(settings);
+} else if (!settings.navigationMode && !quizDone()) {
+  startQuiz(settings, afterQuiz);
+} else if (!settings.navigationMode) {
   showSettingsView(settings);
 } else {
   showIntroOnce();

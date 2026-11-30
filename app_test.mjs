@@ -57,7 +57,9 @@ const context = vm.createContext({
     assert.equal(url, "/api/chat");
     return new Promise((resolve) => calls.push({
       body: JSON.parse(options.body), signal: options.signal,
-      reply(text, ok = true, verification = "off", direction = "none") { resolve({ ok, json: async () => (ok ? { text, verification, direction } : { error: text }) }); },
+      reply(text, ok = true, verification = "off", direction = "none", suggestion = undefined) {
+        resolve({ ok, json: async () => (ok ? { text, verification, direction, ...(suggestion ? { suggestion } : {}) } : { error: text }) });
+      },
     }));
   },
 });
@@ -67,6 +69,7 @@ vm.runInContext(readFileSync("app_helpers.js", "utf8").replaceAll("export ", "")
 vm.runInContext(readFileSync("haptics.js", "utf8").replaceAll("export ", ""), context);
 vm.runInContext(readFileSync("app_ui.js", "utf8").replace(/^import .*;[^\n]*\n/gm, "").replaceAll("export ", ""), context);
 vm.runInContext(readFileSync("live.js", "utf8").replace(/^import .*;[^\n]*\n/gm, "").replaceAll("export ", ""), context);
+vm.runInContext(readFileSync("quiz.js", "utf8").replace(/^import .*;[^\n]*\n/gm, "").replaceAll("export ", ""), context);
 vm.runInContext(readFileSync("app.js", "utf8").replace(/^import .*;[^\n]*\n/gm, ""), context);
 const run = (code) => vm.runInContext(code, context);
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -76,8 +79,23 @@ assert.equal(run("settings.confidenceLanguage"), true);
 assert.equal(run("settings.navigationMode"), null);
 assert.equal(run("settings.detailLevel"), 3);
 
-// With no navigation mode chosen yet, the app opens straight into Settings
-// and Exit is disabled until one is picked.
+assert.equal(run("settings.directionStyle"), "leftRight");
+assert.equal(run("settings.distanceUnit"), "feet");
+assert.equal(run("settings.mobilityAid"), null);
+assert.equal(run("settings.landmarks.signs"), true);
+
+// On first run the setup quiz opens. Skipping it goes to Settings, where a
+// navigation style is still required: Exit is disabled until one is picked.
+assert.equal(elements.get("#quiz-view").hidden, false);
+assert.equal(elements.get("#main-view").hidden, true);
+assert.equal(elements.get("#settings-view").hidden, true);
+assert.equal(elements.get("#quiz-question").textContent, "How do you usually get around?");
+assert.equal(elements.get("#quiz-question").focused, true, "the question gets focus so screen readers read it");
+assert.equal(elements.get("#quiz-progress").textContent, "Question 1 of 7");
+assert.equal(elements.get("#quiz-choices").children.length, 4);
+elements.get("#quiz-skip").listeners.click();
+assert.equal(localStorageStore.get("wayfinder-quiz-done"), "yes", "skipping means it won't reopen by itself");
+assert.equal(elements.get("#quiz-view").hidden, true);
 assert.equal(elements.get("#main-view").hidden, true);
 assert.equal(elements.get("#settings-view").hidden, false);
 assert.equal(elements.get("#exit-settings").disabled, true);
@@ -217,6 +235,69 @@ elements.get("#exit-settings").listeners.click();
 assert.equal(elements.get("#settings-view").hidden, true);
 assert.equal(elements.get("#main-view").hidden, false);
 
+// The newer settings write straight through too.
+elements.get("#setting-direction-clock").checked = true;
+elements.get("#setting-direction-clock").listeners.change();
+assert.equal(run("settings.directionStyle"), "clock");
+elements.get("#setting-distance-unit").value = "meters";
+elements.get("#setting-distance-unit").listeners.change();
+assert.equal(run("settings.distanceUnit"), "meters");
+elements.get("#setting-aid-cane").checked = true;
+elements.get("#setting-aid-cane").listeners.change();
+assert.equal(run("settings.mobilityAid"), "cane");
+elements.get("#setting-usable-vision").checked = true;
+elements.get("#setting-usable-vision").listeners.change();
+assert.equal(run("settings.usableVision"), true);
+elements.get("#setting-landmark-restrooms").checked = true;
+elements.get("#setting-landmark-restrooms").listeners.change();
+assert.equal(run("settings.landmarks.restrooms"), true);
+assert.equal(JSON.parse(localStorageStore.get("wayfinder-settings")).landmarks.restrooms, true);
+elements.get("#setting-speech-rate").value = "1.3";
+elements.get("#setting-speech-rate").listeners.change();
+assert.equal(localStorageStore.get("wayfinder-speech-rate"), "1.3");
+assert.equal(run("speechRate()"), 1.3);
+assert.equal("speechRate" in run("settings"), false, "speaking speed stays on the device");
+
+// The quiz can be retaken from Settings. Answers are saved only at the end.
+run("settings.detailLevel = 3; settings.directionStyle = 'leftRight';");
+elements.get("#open-settings").listeners.click();
+elements.get("#retake-quiz").listeners.click();
+assert.equal(elements.get("#quiz-view").hidden, false);
+const answer = (index) => elements.get("#quiz-choices").children[index].listeners.click();
+assert.equal(elements.get("#quiz-back").hidden, true, "no Back on the first question");
+answer(1); // guide dog
+assert.equal(elements.get("#quiz-question").textContent, "How much can you see?");
+elements.get("#quiz-back").listeners.click();
+assert.equal(elements.get("#quiz-question").textContent, "How do you usually get around?", "Back returns to the last question");
+answer(1); // guide dog
+answer(1); // some usable vision
+answer(1); // VoiceOver or braille
+answer(1); // tell me what to do
+answer(0); // just the essentials
+answer(1); // clock positions
+assert.equal(run("settings.detailLevel"), 3, "nothing is saved until the end");
+answer(1); // steps
+assert.equal(elements.get("#quiz-question").textContent, "You're set up.");
+assert.match(elements.get("#quiz-hint").textContent, /guide dog/);
+assert.match(elements.get("#quiz-hint").textContent, /clock positions/);
+assert.match(elements.get("#quiz-hint").textContent, /braille/);
+elements.get("#speak-toggle").checked = true;
+answer(0); // Start using Wayfinder
+assert.equal(run("settings.mobilityAid"), "guideDog");
+assert.deepEqual(JSON.parse(JSON.stringify(run("settings.obstacles"))), { physicalFeatures: false, floorDrops: true, floorItems: false },
+  "guide dog users don't hear about every item on the floor");
+assert.equal(run("settings.usableVision"), true);
+assert.equal(run("settings.navigationMode"), "device");
+assert.equal(run("settings.detailLevel"), 2);
+assert.equal(run("settings.directionStyle"), "clock");
+assert.equal(run("settings.distanceUnit"), "steps");
+assert.equal(elements.get("#speak-toggle").checked, false, "VoiceOver or braille turns off Wayfinder's own voice");
+assert.equal(JSON.parse(localStorageStore.get("wayfinder-settings")).distanceUnit, "steps");
+assert.equal(elements.get("#quiz-view").hidden, true);
+assert.equal(elements.get("#main-view").hidden, false);
+assert.equal(elements.get("#setting-direction-clock").checked, true, "Settings shows the quiz's choices");
+elements.get("#speak-toggle").checked = false; // as the rest of the tests expect
+
 // Vibration can be turned off in Settings, is remembered, and is not sent to the server.
 assert.equal(elements.get("#setting-haptics").checked, true);
 assert.equal(elements.get("#setting-haptics").disabled, false);
@@ -342,6 +423,48 @@ choiceButtons[wrongIndex].listeners.click();
 assert.match(elements.get("#practice-feedback").textContent, /^Not quite: that was .*, not .*\. 1 of 2 right\.$/);
 assert.equal(elements.get("#practice-repeat").disabled, true);
 
+// A setting suggested from the chat waits for yes or no; nothing changes before that.
+run('reset()');
+run("settings.obstacles.floorItems = true");
+run('sendMessage("Stop telling me about bags on the floor.", [])');
+calls.at(-1).reply("Okay. The hallway ahead is clear.", true, "off", "none",
+  { key: "obstacles.floorItems", value: false, question: "Stop describing items on the floor, like bags and furniture?" });
+await tick(); await tick();
+assert.equal(elements.get("#suggestion").hidden, false);
+assert.equal(elements.get("#suggestion-question").textContent, "Stop describing items on the floor, like bags and furniture?");
+assert.equal(run("settings.obstacles.floorItems"), true, "asked, not changed");
+elements.get("#suggestion-yes").listeners.click();
+assert.equal(run("settings.obstacles.floorItems"), false);
+assert.equal(JSON.parse(localStorageStore.get("wayfinder-settings")).obstacles.floorItems, false);
+assert.equal(elements.get("#setting-obstacle-items").checked, false, "Settings shows the change");
+assert.equal(elements.get("#suggestion").hidden, true);
+
+// Answering "no" in the chat declines it without sending anything to the AI.
+run('sendMessage("Use clock positions from now on.", [])');
+calls.at(-1).reply("Sure.", true, "off", "none", { key: "directionStyle", value: "clock", question: "Give directions as clock positions?" });
+await tick(); await tick();
+const callsBeforeNo = calls.length;
+run("settings.directionStyle = 'leftRight'");
+run('sendMessage("No thanks", [])');
+assert.equal(calls.length, callsBeforeNo, "a plain no answers the question locally");
+assert.equal(run("settings.directionStyle"), "leftRight");
+assert.equal(elements.get("#suggestion").hidden, true);
+// And "yes" accepts it.
+run('sendMessage("Use clock positions.", [])');
+calls.at(-1).reply("Sure.", true, "off", "none", { key: "directionStyle", value: "clock", question: "Give directions as clock positions?" });
+await tick(); await tick();
+run('sendMessage("yes", [])');
+assert.equal(run("settings.directionStyle"), "clock");
+// Any other message just moves on, and the question is dropped.
+run('sendMessage("Too much detail, keep it short.", [])');
+calls.at(-1).reply("Okay.", true, "off", "none", { key: "detailLevel", value: 2, question: "Use less detail (level 2 of 5)?" });
+await tick(); await tick();
+run('sendMessage("Where is the elevator?", [])');
+assert.equal(elements.get("#suggestion").hidden, true);
+calls.at(-1).reply("On your right.");
+await tick();
+run("settings.directionStyle = 'leftRight'; settings.obstacles.floorItems = true;");
+
 // The conversation cap still disables sending once reached.
 run('reset()');
 for (let i = 0; i < 20; i++) {
@@ -388,4 +511,4 @@ assert.equal(run('parseServerLink("not a link")'), null);
   assert.deepEqual(nativeCalls.map((call) => call.duration), [400, 400], "long buzzes play at full length");
 }
 
-console.log("PASS: native app haptics, Live mode, direction buzzes, practice game, vibration feedback, photo queueing, multi-photo messages, settings persistence, retries, reset/cancellation, and conversation limits.");
+console.log("PASS: setup quiz, chat-suggested settings, native app haptics, Live mode, direction buzzes, practice game, vibration feedback, photo queueing, multi-photo messages, settings persistence, retries, reset/cancellation, and conversation limits.");

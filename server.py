@@ -15,6 +15,7 @@ from gemini import build_request_body, call_gemini, DEFAULT_MODEL
 from verify import verifier_model, verify_answer, verify_live_reply
 from live import LIVE_TIMEOUT_SECONDS, build_live_body, is_continuation, is_repeat, parse_live_reply, recent_texts, recent_updates
 from directions import split_direction
+from preferences import split_setting
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
 
 app = Flask(__name__, static_folder=None)
@@ -38,13 +39,19 @@ def chat():
     payload = request.get_json()
     request_body = build_request_body(payload)
     draft = call_gemini(request_body)
+    # A suggested setting is taken out first, so the second check never sees or drops it.
+    draft, suggestion = split_setting(draft, payload["settings"])
     # A different AI model double-checks the answer (when VERIFIER_MODEL is set).
     answer, verification = verify_answer(payload, draft)
     # The model's last line names a direction; it becomes a vibration, not words.
     text, direction = split_direction(answer)
     if not text:
         raise APIError(502, "The AI Sandbox returned no usable answer. Please retry.")
-    return {"text": text, "verification": verification, "direction": direction}
+    reply = {"text": text, "verification": verification, "direction": direction}
+    if suggestion:
+        # The app asks the user; nothing changes unless they say yes.
+        reply["suggestion"] = suggestion
+    return reply
 
 
 @app.post("/api/live")
@@ -78,7 +85,7 @@ def status():
 @app.get("/<path:filename>")
 def page(filename="index.html"):
     # Serve only public files, never keys, Python source, or Git metadata.
-    if filename not in {"index.html", "app.js", "app_helpers.js", "app_ui.js", "haptics.js", "live.js", "styles.css"}:
+    if filename not in {"index.html", "app.js", "app_helpers.js", "app_ui.js", "haptics.js", "live.js", "quiz.js", "styles.css"}:
         abort(404)
     return send_from_directory(app.root_path, filename)
 

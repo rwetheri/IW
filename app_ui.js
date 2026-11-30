@@ -203,7 +203,11 @@ export function speak(text, delayMs = 0) {
   if (!("speechSynthesis" in window) || !speakToggle.checked) return;
   clearTimeout(pendingSpeech);
   window.speechSynthesis.cancel();
-  const say = () => window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  const say = () => {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = speechRate();
+    window.speechSynthesis.speak(utterance);
+  };
   if (delayMs > 0) {
     pendingSpeech = setTimeout(say, delayMs);
   } else {
@@ -211,8 +215,36 @@ export function speak(text, delayMs = 0) {
   }
 }
 
+// Speaking speed is a device preference, like vibration, so it's stored on its own.
+const SPEECH_RATE_KEY = "wayfinder-speech-rate";
+const SPEECH_RATES = ["0.8", "1", "1.3", "1.6"];
+function speechRate() {
+  try {
+    const stored = localStorage.getItem(SPEECH_RATE_KEY);
+    return SPEECH_RATES.includes(stored) ? Number(stored) : 1;
+  } catch {
+    return 1;
+  }
+}
+
+// The quiz can turn Wayfinder's own voice on or off (off for braille-display users).
+export function setSpeakAloud(on) {
+  speakToggle.checked = Boolean(on);
+  syncLiveRegion();
+}
+
 // --- Settings panel --------------------------------------------------------
 const confidenceInput = document.querySelector("#setting-confidence");
+const directionLeftRightInput = document.querySelector("#setting-direction-leftright");
+const directionClockInput = document.querySelector("#setting-direction-clock");
+const distanceUnitInput = document.querySelector("#setting-distance-unit");
+const MOBILITY_AIDS = ["cane", "guideDog", "sightedGuide", "none"];
+const aidInputs = Object.fromEntries(MOBILITY_AIDS.map((aid) => [aid, document.querySelector(`#setting-aid-${aid}`)]));
+const usableVisionInput = document.querySelector("#setting-usable-vision");
+const LANDMARK_KEYS = ["elevators", "stairs", "restrooms", "exits", "signs"];
+const landmarkInputs = Object.fromEntries(LANDMARK_KEYS.map((key) => [key, document.querySelector(`#setting-landmark-${key}`)]));
+const speechRateInput = document.querySelector("#setting-speech-rate");
+const quizView = document.querySelector("#quiz-view");
 const obstaclePhysicalInput = document.querySelector("#setting-obstacle-physical");
 const obstacleDropsInput = document.querySelector("#setting-obstacle-drops");
 const obstacleItemsInput = document.querySelector("#setting-obstacle-items");
@@ -366,6 +398,13 @@ export function renderSettings(settings) {
   navDeviceInput.checked = settings.navigationMode === "device";
   detailInput.value = String(settings.detailLevel);
   detailValueLabel.textContent = detailLabels[settings.detailLevel];
+  directionLeftRightInput.checked = settings.directionStyle !== "clock";
+  directionClockInput.checked = settings.directionStyle === "clock";
+  distanceUnitInput.value = settings.distanceUnit;
+  for (const aid of MOBILITY_AIDS) aidInputs[aid].checked = settings.mobilityAid === aid;
+  usableVisionInput.checked = settings.usableVision;
+  for (const key of LANDMARK_KEYS) landmarkInputs[key].checked = Boolean(settings.landmarks[key]);
+  speechRateInput.value = String(speechRate());
   hapticsInput.checked = hapticsEnabled();
   hapticsInput.disabled = !hapticsSupported();
   hapticsNote.hidden = hapticsSupported();
@@ -418,6 +457,39 @@ export function bindSettings(settings) {
     setHapticsEnabled(hapticsInput.checked);
     vibrate("done"); // lets the user feel the setting take effect
   });
+  directionLeftRightInput.addEventListener("change", () => {
+    if (directionLeftRightInput.checked) { settings.directionStyle = "leftRight"; saveSettings(settings); }
+  });
+  directionClockInput.addEventListener("change", () => {
+    if (directionClockInput.checked) { settings.directionStyle = "clock"; saveSettings(settings); }
+  });
+  distanceUnitInput.addEventListener("change", () => {
+    settings.distanceUnit = distanceUnitInput.value;
+    saveSettings(settings);
+  });
+  for (const aid of MOBILITY_AIDS) {
+    aidInputs[aid].addEventListener("change", () => {
+      if (aidInputs[aid].checked) { settings.mobilityAid = aid; saveSettings(settings); }
+    });
+  }
+  usableVisionInput.addEventListener("change", () => {
+    settings.usableVision = usableVisionInput.checked;
+    saveSettings(settings);
+  });
+  for (const key of LANDMARK_KEYS) {
+    landmarkInputs[key].addEventListener("change", () => {
+      settings.landmarks[key] = landmarkInputs[key].checked;
+      saveSettings(settings);
+    });
+  }
+  speechRateInput.addEventListener("change", () => {
+    try {
+      localStorage.setItem(SPEECH_RATE_KEY, speechRateInput.value);
+    } catch {
+      // Storage unavailable: the choice lasts for this visit.
+    }
+    speak("This is how fast Wayfinder will speak.");
+  });
   detailInput.addEventListener("input", () => {
     settings.detailLevel = Number(detailInput.value);
     detailValueLabel.textContent = detailLabels[settings.detailLevel];
@@ -427,6 +499,7 @@ export function bindSettings(settings) {
 
 export function showSettingsView(settings) {
   mainView.hidden = true;
+  quizView.hidden = true;
   settingsView.hidden = false;
   if (isApp() && !loadServer()) {
     serverLinkInput.focus();
@@ -463,8 +536,15 @@ export function showIntroOnce() {
   openAbout();
 }
 
+export function showQuizView() {
+  mainView.hidden = true;
+  settingsView.hidden = true;
+  quizView.hidden = false;
+}
+
 export function showMainView() {
   settingsView.hidden = true;
+  quizView.hidden = true;
   mainView.hidden = false;
   document.querySelector("#open-settings").focus();
 }

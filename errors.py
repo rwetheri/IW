@@ -67,6 +67,10 @@ def _validate_wayfinder_settings(settings):
     detail_level = settings.get("detailLevel")
     if not isinstance(detail_level, int) or isinstance(detail_level, bool) or not 1 <= detail_level <= 5:
         raise APIError(400, "Invalid settings.")
+    # Newer, optional settings (direction style, distance unit, mobility aid, and so on).
+    from preferences import validate_preferences
+    if not validate_preferences(settings):
+        raise APIError(400, "Invalid settings.")
 
 
 def validate_payload(payload):

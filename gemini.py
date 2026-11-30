@@ -7,6 +7,7 @@ import os
 from urllib import error, request as http
 
 from directions import DIRECTION_RULE
+from preferences import SUGGESTION_RULE, preference_prompt_parts
 from errors import validate_payload, validate_settings, sandbox_request_error, validate_response, validate_answer
 
 SANDBOX_TIMEOUT_SECONDS = 60
@@ -134,6 +135,8 @@ def build_system_prompt(settings):
             "User Directed or Device Directed navigation in Settings."
         )
 
+    parts.extend(preference_prompt_parts(settings))
+
     parts.append(LISTENING_LOAD_RULES)
 
     detail_level = settings.get("detailLevel")
@@ -147,11 +150,20 @@ def build_system_prompt(settings):
     return "\n\n".join(parts)
 
 
+def build_chat_system_prompt(settings):
+    """The chat prompt: the shared rules plus the rule for suggesting settings.
+
+    Live mode and the second check use build_system_prompt without it, since they
+    never suggest settings.
+    """
+    return build_system_prompt(settings) + "\n\n" + SUGGESTION_RULE
+
+
 def build_request_body(payload):
     """Build the complete body: system prompt, conversation, and settings."""
     validate_payload(payload)
 
-    messages = [{"role": "system", "content": build_system_prompt(payload["settings"])}]
+    messages = [{"role": "system", "content": build_chat_system_prompt(payload["settings"])}]
     for message in payload["messages"]:
         content_blocks = []
         for image in message.get("images", []):

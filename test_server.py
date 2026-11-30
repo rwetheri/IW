@@ -14,6 +14,7 @@ import errors
 import verify
 import live
 import directions
+import preferences
 
 ENV = {"AI_SANDBOX_KEY": "test-secret", "SANDBOX_MODEL": "gpt-4o"}
 
@@ -452,6 +453,97 @@ class LiveModeTests(unittest.TestCase):
             os.environ.pop("VERIFIER_MODEL", None)
             with client.post("/api/live", json=self.live_payload(), base_url="http://127.0.0.1:4173") as response:
                 self.assertEqual(response.get_json()["verification"], "off")
+
+
+
+class PreferenceTests(unittest.TestCase):
+    def test_older_settings_without_new_keys_still_work(self):
+        prompt = gemini.build_system_prompt(default_settings())
+        self.assertNotIn("clock positions", prompt)
+        self.assertIn("signs and room numbers", prompt, "the default landmarks apply")
+        gemini.build_request_body(payload())
+
+    def test_new_settings_are_validated(self):
+        for change in [{"directionStyle": "compass"}, {"distanceUnit": "yards"}, {"mobilityAid": "wheelchair"},
+                       {"usableVision": "yes"}, {"landmarks": {"elevators": "on"}}, {"landmarks": {"pools": True}},
+                       {"landmarks": []}]:
+            with self.subTest(change=change), self.assertRaises(errors.APIError):
+                gemini.build_request_body({**payload(), "settings": {**default_settings(), **change}})
+
+    def test_new_settings_reach_the_prompt(self):
+        settings = {**default_settings(), "directionStyle": "clock", "distanceUnit": "steps", "mobilityAid": "guideDog",
+                    "usableVision": True, "landmarks": {"restrooms": True, "signs": False}}
+        prompt = gemini.build_system_prompt(settings)
+        self.assertIn("clock positions", prompt)
+        self.assertIn("walking steps", prompt)
+        self.assertIn("guide dog", prompt)
+        self.assertIn("colors", prompt)
+        self.assertIn("restrooms", prompt)
+        self.assertNotIn("signs and room numbers", prompt)
+        cane = gemini.build_system_prompt({**default_settings(), "mobilityAid": "cane"})
+        self.assertIn("long white cane", cane)
+
+    def test_only_chat_prompts_can_suggest_settings(self):
+        chat = gemini.build_request_body(payload())["messages"][0]["content"]
+        self.assertIn("SETTING:", chat)
+        self.assertNotIn("SETTING:", gemini.build_system_prompt(default_settings()))
+        live_body = live.build_live_body({"settings": default_settings(), "frame": image(), "goal": "", "recent": []})
+        self.assertNotIn("SETTING:", live_body["messages"][0]["content"])
+
+    def test_setting_lines_are_parsed_checked_and_removed(self):
+        settings = default_settings()
+        text, suggestion = preferences.split_setting(
+            "Okay, I'll keep that in mind.\nSETTING: obstacles.floorItems=off\nDIRECTION: none", settings)
+        self.assertEqual(text, "Okay, I'll keep that in mind.\nDIRECTION: none")
+        self.assertEqual(suggestion, {"key": "obstacles.floorItems", "value": False,
+                                      "question": "Stop describing items on the floor, like bags and furniture?"})
+        _, suggestion = preferences.split_setting("Sure.\nsetting: detailLevel = less", settings)
+        self.assertEqual((suggestion["value"], suggestion["question"]), (2, "Use less detail (level 2 of 5)?"))
+        _, suggestion = preferences.split_setting("Sure.\nSETTING: directionStyle=clock", settings)
+        self.assertEqual(suggestion["value"], "clock")
+        _, suggestion = preferences.split_setting("Sure.\nSETTING: landmarks.restrooms=on", settings)
+        self.assertEqual(suggestion["question"], "Always point out restrooms?")
+        for line in ["SETTING: obstacles.floorDrops=on", "SETTING: navigationMode=device", "SETTING: apiKey=abc",
+                     "SETTING: detailLevel=7", "SETTING: obstacles.floorItems=maybe"]:
+            with self.subTest(line=line):
+                text, suggestion = preferences.split_setting("Okay.\n" + line, settings)
+                self.assertEqual((text, suggestion), ("Okay.", None), "no-ops and unknown settings are dropped")
+        top = {**settings, "detailLevel": 5}
+        self.assertIsNone(preferences.split_setting("Okay.\nSETTING: detailLevel=more", top)[1])
+
+    def test_every_suggestable_setting_has_a_question(self):
+        for key, values in preferences.SUGGESTABLE.items():
+            for value in values.values():
+                if key == "detailLevel":
+                    value = 2
+                with self.subTest(key=key, value=value):
+                    self.assertTrue(preferences.suggestion_question(key, value).endswith("?"))
+
+    def test_chat_reply_carries_the_suggestion_and_the_check_never_sees_it(self):
+        reviewed = []
+        def fake_call(body, diagnostic=False, model=None, timeout=60):
+            if model:
+                reviewed.append(body["messages"][-1]["content"][0]["text"])
+                return "APPROVED"
+            return "Okay. The hallway is clear.\nSETTING: obstacles.floorItems=off\nDIRECTION: ahead"
+        client = server.app.test_client()
+        with patch.dict(os.environ, {**ENV, "VERIFIER_MODEL": "claude-sonnet"}), patch.object(server, "call_gemini", fake_call), \
+                patch.object(verify, "call_gemini", fake_call):
+            with client.post("/api/chat", json=payload(), base_url="http://127.0.0.1:4173") as response:
+                data = response.get_json()
+        self.assertEqual(data["text"], "Okay. The hallway is clear.")
+        self.assertEqual(data["direction"], "ahead")
+        self.assertEqual(data["suggestion"]["key"], "obstacles.floorItems")
+        self.assertNotIn("SETTING", reviewed[0])
+        with patch.dict(os.environ, ENV), patch.object(server, "call_gemini", return_value="Hi.\nDIRECTION: none"):
+            os.environ.pop("VERIFIER_MODEL", None)
+            with client.post("/api/chat", json=payload(), base_url="http://127.0.0.1:4173") as response:
+                self.assertNotIn("suggestion", response.get_json())
+
+    def test_quiz_file_is_served(self):
+        client = server.app.test_client()
+        with client.get("/quiz.js", base_url="http://127.0.0.1:4173") as response:
+            self.assertEqual(response.status_code, 200)
 
 
 class DirectionTests(unittest.TestCase):

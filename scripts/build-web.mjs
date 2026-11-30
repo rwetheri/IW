@@ -2,7 +2,7 @@
 // Only the same public files the Python server serves are copied.
 import { cpSync, mkdirSync, rmSync } from "node:fs";
 
-const files = ["index.html", "app.js", "app_helpers.js", "app_ui.js", "haptics.js", "live.js", "styles.css"];
+const files = ["index.html", "app.js", "app_helpers.js", "app_ui.js", "haptics.js", "live.js", "quiz.js", "styles.css"];
 rmSync("www", { recursive: true, force: true });
 mkdirSync("www");
 for (const file of files) cpSync(file, `www/${file}`);

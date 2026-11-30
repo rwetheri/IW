@@ -117,3 +117,22 @@ select { font: inherit; font-size: max(16px, 1rem); padding: 10px; min-height: 4
 /* Server link (iPhone app) */
 #server-link { display: block; width: 100%; padding: 10px; margin: 6px 0 10px; font-size: max(16px, 1rem); border: 2px solid #444; border-radius: 6px; }
 code { font-size: 0.9em; overflow-wrap: anywhere; }
+
+/* --- Setup quiz: one question per screen, big answer buttons ---------------- */
+.quiz { max-width: 560px; margin: 0 auto; padding: 16px; }
+.quiz h1 { font-size: 1.6rem; margin: 8px 0; }
+.quiz h1:focus { outline: none; }
+.quiz-progress { color: #444; font-size: 0.95rem; margin: 0; }
+.quiz-choices { display: flex; flex-direction: column; gap: 14px; margin: 20px 0; }
+.quiz-choice { width: 100%; min-height: 72px; font-size: 1.2rem; text-align: left; padding: 16px 20px; }
+.quiz-nav { display: flex; justify-content: space-between; gap: 12px; }
+.quiz-nav button { background: white; color: #2b4231; }
+.quiz-nav button[hidden] { display: none; }
+
+/* --- A setting suggested from the chat, waiting for yes or no ---------------- */
+.suggestion { margin: 12px 0; padding: 12px; border: 2px solid #2b4231; border-radius: 8px; background: #eef3ee; }
+.suggestion p { margin: 0 0 10px; font-weight: 600; }
+.suggestion .hint { font-weight: normal; margin: 8px 0 0; }
+.suggestion-buttons { display: flex; gap: 12px; flex-wrap: wrap; }
+.suggestion-buttons button:last-child { background: white; color: #2b4231; }
+.setting-row .hint { display: block; margin: 4px 0 0 32px; }

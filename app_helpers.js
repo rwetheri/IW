@@ -71,7 +71,14 @@ export const DEFAULT_SETTINGS = {
   },
   navigationMode: null, // "user" | "device"
   detailLevel: 3, // 1 (low) .. 5 (high)
+  directionStyle: "leftRight", // "leftRight" | "clock"
+  distanceUnit: "feet", // "feet" | "steps" | "meters"
+  mobilityAid: null, // "cane" | "guideDog" | "sightedGuide" | "none"
+  usableVision: false,
+  landmarks: { elevators: true, stairs: true, restrooms: false, exits: false, signs: true },
 };
+
+const pick = (value, choices, fallback) => (choices.includes(value) ? value : fallback);
 
 export function loadSettings() {
   try {
@@ -87,6 +94,13 @@ export function loadSettings() {
       },
       navigationMode: parsed.navigationMode === "user" || parsed.navigationMode === "device" ? parsed.navigationMode : null,
       detailLevel: Number.isInteger(parsed.detailLevel) && parsed.detailLevel >= 1 && parsed.detailLevel <= 5 ? parsed.detailLevel : 3,
+      // Settings added later fall back to their defaults for people who saved settings before.
+      directionStyle: pick(parsed.directionStyle, ["leftRight", "clock"], DEFAULT_SETTINGS.directionStyle),
+      distanceUnit: pick(parsed.distanceUnit, ["feet", "steps", "meters"], DEFAULT_SETTINGS.distanceUnit),
+      mobilityAid: pick(parsed.mobilityAid, ["cane", "guideDog", "sightedGuide", "none"], null),
+      usableVision: Boolean(parsed.usableVision),
+      landmarks: Object.fromEntries(Object.entries(DEFAULT_SETTINGS.landmarks).map(([key, fallback]) => (
+        [key, typeof parsed.landmarks?.[key] === "boolean" ? parsed.landmarks[key] : fallback]))),
     };
   } catch {
     return structuredClone(DEFAULT_SETTINGS);

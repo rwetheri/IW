@@ -2,7 +2,7 @@
 
 > **Iteration 4 of 4 (in progress).** Branches: `reflective-design` is Iteration 1; `adversarial-design` is Iteration 2; `value-sensitive` is Iteration 3; `main` is the latest version (Iteration 4).
 >
-> Iteration 4 builds on Iteration 3 (`value-sensitive`). So far it brings the embedded challenger into Live mode, and makes Live mode remember the direction it last gave so it doesn't repeat "keep going straight" every few seconds. The challenger: a second AI model now reviews Live mode's ordinary updates, and the frames where it chose to stay quiet, before the user hears anything. It can correct a wrong direction or an invented fact, or turn a missed obstacle into a hazard warning. Hazard warnings themselves still skip the check and are spoken at once, because a late warning is worse than an unchecked one. Still to come: an onboarding quiz that sets the app up from a few questions, so a blind user can configure it without sighted help.
+> Iteration 4 builds on Iteration 3 (`value-sensitive`). So far it brings the embedded challenger into Live mode, and makes Live mode remember the direction it last gave so it doesn't repeat "keep going straight" every few seconds. The challenger: a second AI model now reviews Live mode's ordinary updates, and the frames where it chose to stay quiet, before the user hears anything. It can correct a wrong direction or an invented fact, or turn a missed obstacle into a hazard warning. Hazard warnings themselves still skip the check and are spoken at once, because a late warning is worse than an unchecked one. It also adds a **setup quiz** (one question per screen, big buttons) so a blind user can set the app up without sighted help, **plain-language settings** with new options drawn from research (clock-position directions, distances in steps or meters, mobility aid, landmarks to always point out, usable vision, speaking speed), and **settings suggested from the chat**: say "stop telling me about bags on the floor" and Wayfinder asks whether to change that setting. Nothing changes until you say yes.
 
 Wayfinder is a photo-and-chat app that helps blind and low-vision users navigate unmapped indoor
 spaces. A user takes one or more photos of what's around them, optionally types or speaks a
@@ -23,6 +23,8 @@ the conversation and how the system prompt is built.
 | `gemini.py` | Builds the settings-aware system prompt, formats the conversation, calls the AI Sandbox (the file keeps its original name), extracts the answer |
 | `live.py`, `live.js` | Live mode: the camera stays on and Wayfinder speaks only when something changes or there's a hazard |
 | `directions.py` | Reads and removes the hidden DIRECTION line the model adds to each reply |
+| `quiz.js` | The setup quiz: one question per screen, answers saved at the end |
+| `preferences.py` | Newer settings (clock directions, distance units, mobility aid, landmarks, usable vision) and settings suggested from the chat |
 | `verify.py` | Second-AI check: a different model reviews each answer (and each Live mode update) against the photos and can correct it |
 | `app_ui.js` | Page rendering (messages, pending photos, settings panel), speech synthesis, view switching |
 | `ios/`, `capacitor.config.json`, `package.json`, `scripts/build-web.mjs` | The iPhone app wrapper (Capacitor) for full vibration |
@@ -383,6 +385,31 @@ an update can arrive several seconds after the camera saw something.
   seconds. As a backup, `is_continuation()` drops any update that only restates a standing ahead
   ("Continue forward down the hallway"), but keeps one that adds something new ("…the sign for
   room 302 is on your right"). Any turn, stop, arrival, or hazard ends the standing direction.
+- **Setup quiz** (`quiz.js`). Opens by itself on first run, and from Settings ("Answer the setup
+  questions again") after that. Seven questions, one per screen, each a heading that gets focus so
+  VoiceOver reads it, with large answer buttons: mobility aid, usable vision, Wayfinder's voice or
+  VoiceOver/braille, describe or direct, detail, left/right or clock positions, and distance units.
+  Answers are kept in a draft and saved only at the end, so Back and Skip never half-change the
+  settings. The mobility aid also picks obstacle defaults: a guide dog steers around obstacles, so
+  guide dog users don't hear about items on the floor; cane users hear about walls and doorways
+  they can trail. The last screen reads back a one-sentence summary of the setup.
+- **Newer settings** (`preferences.py`). Directions as left/right or clock positions; distances in
+  feet, steps, or meters; mobility aid (cane, guide dog, sighted guide, none); some usable vision
+  (adds colors, contrast, and lighting); landmarks to always point out (elevators, stairs,
+  restrooms, exits, signs and room numbers); and speaking speed (a device preference, like
+  vibration). They're optional in a request, so an older browser gets the old behavior. Why these:
+  clock positions are taught in orientation and mobility training and preferred by most
+  respondents in a recent navigation study (InSight, 2026); obstacle and landmark needs depend on
+  the mobility aid (Kamikubo et al.); elevators, restrooms, and room numbers ranked highest in a
+  survey of 614 blind users; and verbosity needs change with experience and context (Ahmetovic et
+  al., 2019).
+- **Settings suggested from the chat, asked first.** When the user states a lasting preference
+  ("stop telling me about chairs", "too much detail", "use clock positions"), the model adds a
+  hidden `SETTING: key=value` line. The server removes it before the second check, accepts only the
+  keys and values in `preferences.SUGGESTABLE`, drops changes that wouldn't change anything, and
+  writes the yes-or-no question itself. The app speaks the question after the reply and shows Yes
+  and No buttons; a plain "yes" or "no" in the chat answers it too, without a call to the AI.
+  Nothing changes until the user agrees.
 - **The embedded challenger in Live mode.** When `VERIFIER_MODEL` is set, every `QUIET` or `SAY`
   reply is reviewed by the second model before anything is spoken (`verify.verify_live_reply`). It
   sees the same frame, goal, and recent updates, approves by default, and may only revise for the

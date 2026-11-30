@@ -48,6 +48,14 @@
     <p id="result-status" role="status">Take a photo of your surroundings, or type a question, to begin.</p>
     <p id="chat-error" role="alert" hidden></p>
     <button id="retry-button" type="button" hidden>Retry last message</button>
+    <div id="suggestion" class="suggestion" role="group" aria-labelledby="suggestion-question" hidden>
+      <p id="suggestion-question" aria-live="polite"></p>
+      <div class="suggestion-buttons">
+        <button id="suggestion-yes" type="button">Yes, change it</button>
+        <button id="suggestion-no" type="button">No thanks</button>
+      </div>
+      <p class="hint">You can also type or say yes or no.</p>
+    </div>
 
     <div id="pending-photos" aria-label="Photos ready to send" hidden></div>
 
@@ -70,6 +78,16 @@
     <p class="note">Up to 20 messages per conversation. Your API key stays on the Python server. Text is also readable by your screen reader.</p>
   </main>
 
+  <section id="quiz-view" class="quiz" aria-labelledby="quiz-question" hidden>
+    <p id="quiz-progress" class="quiz-progress"></p>
+    <h1 id="quiz-question" tabindex="-1"></h1>
+    <p id="quiz-hint" class="hint"></p>
+    <div id="quiz-choices" class="quiz-choices" role="group" aria-labelledby="quiz-question"></div>
+    <div class="quiz-nav">
+      <button id="quiz-back" type="button">Back</button>
+      <button id="quiz-skip" type="button">Skip setup</button>
+    </div>
+  </section>
   <section id="settings-view" aria-label="Settings" hidden>
     <header class="top-bar">
       <h1>Settings</h1>
@@ -87,59 +105,113 @@
     </fieldset>
 
     <fieldset>
-      <legend>Language</legend>
-      <label class="setting-row">
-        <input id="setting-confidence" type="checkbox">
-        Portray confidence through adjusted linguistic verbiage
-        <span class="hint">Clearly-seen facts are stated plainly; guesses and partly-hidden details are flagged as uncertain instead of stated as fact.</span>
-      </label>
+      <legend>Setup</legend>
+      <button id="retake-quiz" type="button">Answer the setup questions again</button>
+      <p class="hint">A few quick questions that choose these settings for you. You can still change any of them here.</p>
     </fieldset>
-
     <fieldset>
-      <legend>Describe the following obstacles</legend>
-      <label class="setting-row">
-        <input id="setting-obstacle-physical" type="checkbox">
-        Physical features of the building (walls, doorways, amount of open space)
-      </label>
-      <label class="setting-row">
-        <input id="setting-obstacle-drops" type="checkbox">
-        Drops in the floor or step-downs (stairs, curbs, thresholds, rugs)
-      </label>
-      <label class="setting-row">
-        <input id="setting-obstacle-items" type="checkbox">
-        Items on the floor (backpacks, trash cans, furniture)
-      </label>
-      <p class="hint">Immediate collision or fall hazards are always mentioned, regardless of these settings.</p>
-    </fieldset>
-
-    <fieldset>
-      <legend>Navigation style</legend>
-      <p class="hint">Choose one to continue. These cannot be selected at the same time.</p>
+      <legend>How Wayfinder guides you</legend>
+      <p class="hint">Choose one to continue.</p>
       <label class="setting-row">
         <input id="setting-nav-user" type="radio" name="navigation-mode" value="user">
-        User Directed Navigation — Wayfinder describes the space ("You're walking along this wall") and you decide how to move.
+        Describe the space, and I'll decide how to move
+        <span class="hint">For example: "There's a wall on your right that continues for about fifteen feet."</span>
       </label>
       <label class="setting-row">
         <input id="setting-nav-device" type="radio" name="navigation-mode" value="device">
-        Device Directed Navigation — Wayfinder tells you what to do ("Walk alongside this wall").
+        Tell me what to do
+        <span class="hint">For example: "Walk forward along the wall on your right."</span>
       </label>
-      <p id="nav-mode-required" role="alert" class="hint required-hint" hidden>Choose a navigation style before continuing.</p>
+      <p id="nav-mode-required" role="alert" class="hint required-hint" hidden>Choose how Wayfinder guides you before continuing.</p>
     </fieldset>
-
     <fieldset>
-      <legend>Level of detail</legend>
+      <legend>How much detail</legend>
       <div class="slider-row">
-        <span>Low</span>
+        <span>Less</span>
         <input id="setting-detail" type="range" min="1" max="5" step="1" value="3" aria-describedby="detail-value">
-        <span>High</span>
+        <span>More</span>
       </div>
       <p id="detail-value" class="hint" role="status">Medium detail</p>
-      <p class="hint">Wayfinder favors short responses at every level; this only controls how much supporting detail is included.</p>
+      <p class="hint">Replies stay short at every level. This changes how many extra details are added.</p>
     </fieldset>
-
+    <fieldset>
+      <legend>Directions and distances</legend>
+      <label class="setting-row">
+        <input id="setting-direction-leftright" type="radio" name="direction-style" value="leftRight">
+        Left and right
+        <span class="hint">"A door on your right."</span>
+      </label>
+      <label class="setting-row">
+        <input id="setting-direction-clock" type="radio" name="direction-style" value="clock">
+        Clock positions
+        <span class="hint">"A door at 2 o'clock." Twelve o'clock is straight ahead.</span>
+      </label>
+      <label class="setting-row" for="setting-distance-unit">Give distances in</label>
+      <select id="setting-distance-unit">
+        <option value="feet">Feet</option>
+        <option value="steps">Steps</option>
+        <option value="meters">Meters</option>
+      </select>
+    </fieldset>
+    <fieldset>
+      <legend>How you get around</legend>
+      <p class="hint">Wayfinder adjusts what it mentions. For example, guide dog users don't hear about every bag on the floor.</p>
+      <label class="setting-row"><input id="setting-aid-cane" type="radio" name="mobility-aid" value="cane"> White cane</label>
+      <label class="setting-row"><input id="setting-aid-guideDog" type="radio" name="mobility-aid" value="guideDog"> Guide dog</label>
+      <label class="setting-row"><input id="setting-aid-sightedGuide" type="radio" name="mobility-aid" value="sightedGuide"> Sighted guide</label>
+      <label class="setting-row"><input id="setting-aid-none" type="radio" name="mobility-aid" value="none"> None of these</label>
+      <label class="setting-row">
+        <input id="setting-usable-vision" type="checkbox">
+        I have some usable vision
+        <span class="hint">Wayfinder also mentions colors, contrast, and lighting.</span>
+      </label>
+    </fieldset>
+    <fieldset>
+      <legend>What to describe</legend>
+      <label class="setting-row">
+        <input id="setting-obstacle-physical" type="checkbox">
+        Walls, doorways, and open space
+      </label>
+      <label class="setting-row">
+        <input id="setting-obstacle-drops" type="checkbox">
+        Steps, curbs, and other changes in floor level
+      </label>
+      <label class="setting-row">
+        <input id="setting-obstacle-items" type="checkbox">
+        Items on the floor, like bags and furniture
+      </label>
+      <p class="hint">Anything you could walk into or fall from right now is always mentioned, even when these are off.</p>
+    </fieldset>
+    <fieldset>
+      <legend>Always point out</legend>
+      <label class="setting-row"><input id="setting-landmark-elevators" type="checkbox"> Elevators</label>
+      <label class="setting-row"><input id="setting-landmark-stairs" type="checkbox"> Stairs and escalators</label>
+      <label class="setting-row"><input id="setting-landmark-restrooms" type="checkbox"> Restrooms</label>
+      <label class="setting-row"><input id="setting-landmark-exits" type="checkbox"> Exits</label>
+      <label class="setting-row"><input id="setting-landmark-signs" type="checkbox"> Signs and room numbers</label>
+    </fieldset>
+    <fieldset>
+      <legend>Uncertainty</legend>
+      <label class="setting-row">
+        <input id="setting-confidence" type="checkbox">
+        Say when Wayfinder isn't sure
+        <span class="hint">Things it can see clearly are said plainly. Guesses are marked, like "it looks like there may be a step down."</span>
+      </label>
+    </fieldset>
+    <fieldset>
+      <legend>Voice</legend>
+      <label class="setting-row" for="setting-speech-rate">Speaking speed</label>
+      <select id="setting-speech-rate">
+        <option value="0.8">Slower</option>
+        <option value="1">Normal</option>
+        <option value="1.3">Faster</option>
+        <option value="1.6">Fastest</option>
+      </select>
+      <p class="hint">Only for Wayfinder's own voice. To hear replies through VoiceOver or a braille display instead, turn off "Speak Wayfinder's replies aloud" on the main screen.</p>
+    </fieldset>
     <fieldset>
       <legend>Live mode</legend>
-      <label class="setting-row" for="setting-live-interval">Look again every</label>
+      <label class="setting-row" for="setting-live-interval">Check the camera every</label>
       <select id="setting-live-interval">
         <option value="3">3 seconds</option>
         <option value="5">5 seconds</option>
