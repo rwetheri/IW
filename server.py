@@ -12,7 +12,7 @@ load_dotenv()
 from flask import Flask, abort, redirect, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 from gemini import build_request_body, call_gemini, DEFAULT_MODEL
-from verify import verifier_model, verify_answer
+from verify import verifier_model, verify_answer, verify_live_reply
 from live import LIVE_TIMEOUT_SECONDS, build_live_body, is_repeat, parse_live_reply
 from directions import split_direction
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
@@ -52,11 +52,15 @@ def live():
     # Live mode: one camera frame in, "quiet", a short update, or a hazard warning out.
     payload = request.get_json()
     request_body = build_live_body(payload)
-    result = parse_live_reply(call_gemini(request_body, timeout=LIVE_TIMEOUT_SECONDS))
+    draft = parse_live_reply(call_gemini(request_body, timeout=LIVE_TIMEOUT_SECONDS))
+    # The embedded challenger: a different model reviews QUIET and SAY drafts (when
+    # VERIFIER_MODEL is set) and can turn a missed obstacle into a hazard. Hazards
+    # skip the check and are passed on at once.
+    result, verification = verify_live_reply(payload, draft, call_gemini)
     # Drop updates that only restate a recent one. Hazards are always passed on.
     if result["kind"] == "say" and is_repeat(result["text"], payload.get("recent", [])):
-        return {"kind": "quiet", "text": "", "direction": "none"}
-    return result
+        result = {"kind": "quiet", "text": "", "direction": "none"}
+    return {**result, "verification": verification}
 
 
 @app.get("/api/status")

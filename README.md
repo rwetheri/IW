@@ -1,8 +1,8 @@
 # Wayfinder
 
-> **Iteration 3 of 4: Value Sensitive Design.** Branches: `reflective-design` is Iteration 1; `adversarial-design` is Iteration 2; `value-sensitive` is Iteration 3; `main` is the latest version (Iteration 4).
+> **Iteration 4 of 4 (in progress).** Branches: `reflective-design` is Iteration 1; `adversarial-design` is Iteration 2; `value-sensitive` is Iteration 3; `main` is the latest version (Iteration 4).
 >
-> This iteration measures the prototype against universal usability: whether everyone can use it, and whether it's easy to use. Blindness isn't one experience. Some people have usable vision, some have none, and some are also deaf. The earlier prototype only spoke, so deafblind users couldn't use it at all. The question for this iteration: *what if the wayfinder worked for every user?* Running in a web browser held it back: iPhone browsers can't drive the vibration motor, and taking photos took extra steps. So Wayfinder gets **haptic feedback**, a set of vibration patterns users can practice in Settings, and an **iPhone app** (a Capacitor wrapper) for full vibration. This means stepping back from adversarial design: a vibration can't describe an elevator panel, so the haptics carry simple directions like "go forward" and "stop," trading some autonomy for access. Ease of use was the other gap. Taking photo after photo was exhausting, so **Live mode** keeps the camera on, sends a frame every few seconds, and coaches the user when a frame is too blurry or badly aimed to use. A second AI model also double-checks every answer against the photos.
+> Iteration 4 builds on Iteration 3 (`value-sensitive`). So far it brings the embedded challenger into Live mode: a second AI model now reviews Live mode's ordinary updates, and the frames where it chose to stay quiet, before the user hears anything. It can correct a wrong direction or an invented fact, or turn a missed obstacle into a hazard warning. Hazard warnings themselves still skip the check and are spoken at once, because a late warning is worse than an unchecked one. Still to come: an onboarding quiz that sets the app up from a few questions, so a blind user can configure it without sighted help.
 
 Wayfinder is a photo-and-chat app that helps blind and low-vision users navigate unmapped indoor
 spaces. A user takes one or more photos of what's around them, optionally types or speaks a
@@ -23,7 +23,7 @@ the conversation and how the system prompt is built.
 | `gemini.py` | Builds the settings-aware system prompt, formats the conversation, calls the AI Sandbox (the file keeps its original name), extracts the answer |
 | `live.py`, `live.js` | Live mode: the camera stays on and Wayfinder speaks only when something changes or there's a hazard |
 | `directions.py` | Reads and removes the hidden DIRECTION line the model adds to each reply |
-| `verify.py` | Second-AI check: a different model reviews each answer against the photos and can correct it |
+| `verify.py` | Second-AI check: a different model reviews each answer (and each Live mode update) against the photos and can correct it |
 | `app_ui.js` | Page rendering (messages, pending photos, settings panel), speech synthesis, view switching |
 | `ios/`, `capacitor.config.json`, `package.json`, `scripts/build-web.mjs` | The iPhone app wrapper (Capacitor) for full vibration |
 | `haptics.js` | Vibration feedback: the Vibration API on Android, switch-toggle haptic ticks on iPhone (iOS 18+) |
@@ -373,9 +373,18 @@ separate API account and privacy review). Frames are sent one after another, nev
 an update can arrive several seconds after the camera saw something.
 
 - **Hazards come first.** The model answers each frame with `QUIET`, `SAY: …`, or `HAZARD: …`
-  (`live.py`). Anything else counts as quiet, so stray model text is never spoken. Live mode skips
-  the second-AI check, since a late warning is worse than an unchecked one, and gives up on a frame
+  (`live.py`). Anything else counts as quiet, so stray model text is never spoken. Hazards skip the
+  second-AI check, since a late warning is worse than an unchecked one. Live mode gives up on a frame
   after 20 seconds.
+- **The embedded challenger in Live mode.** When `VERIFIER_MODEL` is set, every `QUIET` or `SAY`
+  reply is reviewed by the second model before anything is spoken (`verify.verify_live_reply`). It
+  sees the same frame, goal, and recent updates, approves by default, and may only revise for the
+  same three reasons as in chat: a missed `hazard` (it turns the reply into a `HAZARD` warning), a
+  wrong `direction`, or an `invented` fact (it corrects the update, or makes it `QUIET`). The check
+  has an 8-second limit (`LIVE_VERIFIER_TIMEOUT_SECONDS`); if it times out, fails, or replies with
+  anything unreadable, the original reply is kept. Each Live response includes `verification`:
+  `approved`, `revised`, `unavailable`, `off`, or `skipped` (hazards). Reviewing frames adds one more
+  model call per frame, so with the check on, updates arrive a few seconds later than without it.
 - **Phones.** The camera needs a secure page: use the HTTPS link from `python3 server.py --phone`.
   The phone should point forward at chest height, realistically on a lanyard or chest mount.
   The page asks the phone to keep the screen on.

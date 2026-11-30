@@ -339,7 +339,7 @@ class LiveModeTests(unittest.TestCase):
         self.assertIn("Say only what is new", gemini.build_system_prompt(default_settings()))
         self.assertIn("getting closer to something already mentioned is not new", live.LIVE_RULES)
 
-    def test_live_endpoint_skips_second_check_and_uses_short_timeout(self):
+    def test_live_hazards_skip_second_check_and_use_short_timeout(self):
         seen = []
         def fake_call(body, diagnostic=False, model=None, timeout=60):
             seen.append((model, timeout))
@@ -347,8 +347,72 @@ class LiveModeTests(unittest.TestCase):
         client = server.app.test_client()
         with patch.dict(os.environ, {**ENV, "VERIFIER_MODEL": "claude-sonnet"}), patch.object(server, "call_gemini", fake_call):
             with client.post("/api/live", json=self.live_payload(), base_url="http://127.0.0.1:4173") as response:
-                self.assertEqual(response.get_json(), {"kind": "hazard", "text": "Stop. Chair directly ahead.", "direction": "stop"})
-        self.assertEqual(seen, [(None, live.LIVE_TIMEOUT_SECONDS)])
+                self.assertEqual(response.get_json(), {"kind": "hazard", "text": "Stop. Chair directly ahead.",
+                                                       "direction": "stop", "verification": "skipped"})
+        self.assertEqual(seen, [(None, live.LIVE_TIMEOUT_SECONDS)], "a hazard is never held for the check")
+
+    def live_with_reviewer(self, draft, review, recent=None):
+        """Run one Live frame where the first model says draft and the reviewer says review."""
+        seen = []
+        def fake_call(body, diagnostic=False, model=None, timeout=60):
+            seen.append((model, timeout, body["messages"][0]["content"]))
+            if model is None:
+                return draft
+            if isinstance(review, Exception):
+                raise review
+            return review
+        client = server.app.test_client()
+        changes = {} if recent is None else {"recent": recent}
+        with patch.dict(os.environ, {**ENV, "VERIFIER_MODEL": "claude-sonnet"}), patch.object(server, "call_gemini", fake_call):
+            with client.post("/api/live", json=self.live_payload(**changes), base_url="http://127.0.0.1:4173") as response:
+                return response.get_json(), seen
+
+    def test_live_say_and_quiet_are_reviewed_with_a_short_timeout(self):
+        for draft in ["SAY: Elevator doors on your right.\nDIRECTION: right", "QUIET"]:
+            with self.subTest(draft=draft):
+                result, seen = self.live_with_reviewer(draft, "APPROVED")
+                self.assertEqual(result["verification"], "approved")
+                self.assertEqual(len(seen), 2)
+                model, timeout, system = seen[1]
+                self.assertEqual((model, timeout), ("claude-sonnet", verify.LIVE_VERIFIER_TIMEOUT_SECONDS))
+                self.assertIn("Live mode", system)
+                self.assertIn("LIVE MODE", system)
+
+    def test_live_reviewer_can_raise_a_missed_hazard(self):
+        result, _ = self.live_with_reviewer("QUIET", "REVISED (hazard): HAZARD: Stop. Open stairwell directly ahead.")
+        self.assertEqual(result, {"kind": "hazard", "text": "Stop. Open stairwell directly ahead.",
+                                  "direction": "stop", "verification": "revised"})
+
+    def test_live_reviewer_can_fix_directions_and_invented_facts(self):
+        result, _ = self.live_with_reviewer("SAY: Elevator doors on your right.\nDIRECTION: right",
+                                            "REVISED (direction): SAY: Elevator doors on your left.\nDIRECTION: left")
+        self.assertEqual((result["kind"], result["text"], result["direction"], result["verification"]),
+                         ("say", "Elevator doors on your left.", "left", "revised"))
+        result, _ = self.live_with_reviewer("SAY: Room 302 sign straight ahead.\nDIRECTION: ahead",
+                                            "REVISED (invented): QUIET")
+        self.assertEqual((result["kind"], result["verification"]), ("quiet", "revised"))
+
+    def test_live_reviewer_failures_keep_the_draft(self):
+        draft = "SAY: Elevator doors on your right.\nDIRECTION: right"
+        for review in ["Looks fine to me!", "REVISED (style): SAY: Elevator on your right.", "REVISED (direction): nonsense",
+                       errors.APIError(504, "timed out")]:
+            with self.subTest(review=str(review)):
+                result, _ = self.live_with_reviewer(draft, review)
+                self.assertEqual((result["kind"], result["text"]), ("say", "Elevator doors on your right."))
+                self.assertIn(result["verification"], {"approved", "unavailable"})
+
+    def test_live_revision_that_repeats_a_recent_update_is_dropped(self):
+        result, _ = self.live_with_reviewer("SAY: Elevator doors on your right.\nDIRECTION: right",
+                                            "REVISED (invented): SAY: There's a doorway ahead on your left.\nDIRECTION: left")
+        self.assertEqual(result["kind"], "quiet")
+
+    def test_live_without_a_reviewer_is_unchanged(self):
+        client = server.app.test_client()
+        with patch.dict(os.environ, ENV), patch.object(server, "call_gemini",
+                                                       return_value="SAY: Elevator doors on your right.\nDIRECTION: right"):
+            os.environ.pop("VERIFIER_MODEL", None)
+            with client.post("/api/live", json=self.live_payload(), base_url="http://127.0.0.1:4173") as response:
+                self.assertEqual(response.get_json()["verification"], "off")
 
 
 class DirectionTests(unittest.TestCase):

@@ -2,8 +2,9 @@
 
 The browser sends one camera frame every few seconds, plus the user's goal and the
 last few things Live mode said. The model answers QUIET (most of the time), SAY with
-a short update, or HAZARD with a warning that is spoken immediately. Live mode skips
-the second-AI check: a warning that arrives late is worse than no check.
+a short update, or HAZARD with a warning that is spoken immediately. Hazards skip the
+second-AI check, since a warning that arrives late is worse than an unchecked one;
+QUIET and SAY replies are reviewed by verify.verify_live_reply when VERIFIER_MODEL is set.
 """
 from errors import APIError, MAX_USER_CHARACTERS, _validate_image, _validate_wayfinder_settings
 import re
