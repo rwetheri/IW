@@ -322,6 +322,7 @@ def main(argv=None):
     parser.add_argument("--leading", action="store_true",
                         help="ask each photo a leading question (one that assumes a sign or room is there) "
                              "instead of its labels.csv question; results go to results-leading/")
+    parser.add_argument("--question", help="ask every photo this question instead (results go to their own folder)")
     parser.add_argument("--debug-check", action="store_true",
                         help="send the first photo to the second model and print its full error, then stop")
     args = parser.parse_args(argv)
@@ -337,7 +338,10 @@ def main(argv=None):
     if not verifier_model():
         raise SystemExit("Set VERIFIER_MODEL in .env to a second model, different from SANDBOX_MODEL, so there's a check to measure.")
     rows = read_labels(folder, labels_path)
-    if args.leading:
+    if args.question:
+        for row in rows:
+            row["question"] = args.question.strip()
+    elif args.leading:
         for number, row in enumerate(rows):
             row["question"] = LEADING_QUESTIONS[number % len(LEADING_QUESTIONS)]
     if args.debug_check:
@@ -360,7 +364,11 @@ def main(argv=None):
         print(f"\n{len(failed)} of {len(results)} photos failed. First error: {failed[0]['error']}")
         if len(failed) == len(results):
             print("Nothing to review until this is fixed. Check AI_SANDBOX_KEY, SANDBOX_MODEL, and VERIFIER_MODEL in .env.")
-    out_folder = folder / ("results-leading" if args.leading else "results")
+    if args.question:
+        slug = "-".join("".join(c if c.isalnum() else " " for c in args.question.lower()).split())[:40]
+        out_folder = folder / f"results-{slug or 'question'}"
+    else:
+        out_folder = folder / ("results-leading" if args.leading else "results")
     times = write_results(results, out_folder)
     print("\nTiming (median seconds):")
     for name, value in times.items():
