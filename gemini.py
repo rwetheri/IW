@@ -2,6 +2,7 @@
 
 The file keeps its original name; the model is now reached through the AI Sandbox.
 """
+import io
 import json
 import os
 from urllib import error, request as http
@@ -200,6 +201,10 @@ def sandbox_target(model):
     return f"{endpoint}/chat/completions", "x-portkey-api-key", True
 
 
+# Models that rejected a temperature setting during this run; it's left out for them.
+_NO_TEMPERATURE = set()
+
+
 def call_gemini(request_body, diagnostic=False, model=None, timeout=SANDBOX_TIMEOUT_SECONDS):
     """Authenticate, send one chat-completions request, and return the answer text.
 
@@ -209,22 +214,39 @@ def call_gemini(request_body, diagnostic=False, model=None, timeout=SANDBOX_TIME
     model = model or os.environ.get("SANDBOX_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
     validate_settings(key, model)
     url, key_header, model_in_body = sandbox_target(model)
-    body = {**request_body, "model": model} if model_in_body else request_body
-    api_request = http.Request(
-        url,
-        data=json.dumps(body).encode(),
-        headers={
-            "Content-Type": "application/json",
-            # Portkey sits behind Cloudflare, which rejects Python's default
-            # "Python-urllib" user agent with HTTP 403 (error code 1010).
-            "User-Agent": USER_AGENT,
-            key_header: key,
-        },
-        method="POST",
-    )
-    try:
+    body = {**request_body, "model": model} if model_in_body else dict(request_body)
+    if model in _NO_TEMPERATURE:
+        body.pop("temperature", None)
+
+    def send(body):
+        api_request = http.Request(
+            url,
+            data=json.dumps(body).encode(),
+            headers={
+                "Content-Type": "application/json",
+                # Portkey sits behind Cloudflare, which rejects Python's default
+                # "Python-urllib" user agent with HTTP 403 (error code 1010).
+                "User-Agent": USER_AGENT,
+                key_header: key,
+            },
+            method="POST",
+        )
         with http.urlopen(api_request, timeout=timeout) as response:
-            result = json.load(response)
+            return json.load(response)
+
+    try:
+        try:
+            result = send(body)
+        except error.HTTPError as exc:
+            # Some newer models (such as recent Claude models) reject a temperature
+            # setting with HTTP 400. Retry once without it, and remember the model.
+            details = exc.read()
+            if exc.code == 400 and "temperature" in body and b"temperature" in details:
+                _NO_TEMPERATURE.add(model)
+                body.pop("temperature")
+                result = send(body)
+            else:
+                raise error.HTTPError(exc.url, exc.code, exc.reason, exc.headers, io.BytesIO(details)) from None
     except (error.URLError, OSError, ValueError) as exc:
         raise sandbox_request_error(exc, key, model, diagnostic=diagnostic) from None
     validate_response(result)

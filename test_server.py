@@ -456,6 +456,42 @@ class LiveModeTests(unittest.TestCase):
 
 
 
+class TemperatureRetryTests(unittest.TestCase):
+    def test_models_that_reject_temperature_are_retried_without_it(self):
+        import io as _io
+        from urllib import error as _error
+        sent = []
+        class Response:
+            def __init__(self, data): self.data = data
+            def __enter__(self): return _io.BytesIO(json.dumps(self.data).encode())
+            def __exit__(self, *a): return False
+        def fake_urlopen(request, timeout=None):
+            body = json.loads(request.data)
+            sent.append(body)
+            if "temperature" in body:
+                raise _error.HTTPError(request.full_url, 400, "Bad Request", {},
+                                       _io.BytesIO(b'{"error": "`temperature` is deprecated for this model."}'))
+            return Response({"choices": [{"message": {"content": "APPROVED"}}]})
+        gemini._NO_TEMPERATURE.clear()
+        with patch.dict(os.environ, ENV), patch.object(gemini.http, "urlopen", fake_urlopen):
+            body = {"messages": [{"role": "user", "content": "Hi"}], "max_tokens": 5, "temperature": 0.0}
+            self.assertEqual(gemini.call_gemini(body, model="claude-sonnet-5-5"), "APPROVED")
+            self.assertEqual(["temperature" in b for b in sent], [True, False])
+            gemini.call_gemini(body, model="claude-sonnet-5-5")
+            self.assertNotIn("temperature", sent[-1], "remembered for later calls")
+            self.assertIn("temperature", body, "the caller's request isn't changed")
+
+    def test_other_400s_still_report_the_error(self):
+        import io as _io
+        from urllib import error as _error
+        def fake_urlopen(request, timeout=None):
+            raise _error.HTTPError(request.full_url, 400, "Bad Request", {}, _io.BytesIO(b'{"error": "bad image"}'))
+        with patch.dict(os.environ, ENV), patch.object(gemini.http, "urlopen", fake_urlopen):
+            with self.assertRaises(errors.APIError) as caught:
+                gemini.call_gemini({"messages": [], "temperature": 0.0}, model="gpt-4o", diagnostic=True)
+            self.assertIn("bad image", caught.exception.message)
+
+
 class ReviewFormatTests(unittest.TestCase):
     def test_markdown_wrapped_verdicts_are_read(self):
         self.assertEqual(verify.parse_review("**APPROVED**")[0], "approved")
