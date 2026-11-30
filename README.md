@@ -1,5 +1,9 @@
 # Adversarial Design Wayfinder (describe-and-retake branch)
 
+> **Iteration 2 of 4: Adversarial Design.** Branches: `main` is the latest version (Iteration 4); this branch is Iteration 2; `mobile-haptics` and `ios-app` are Iteration 3.
+>
+> In testing, the Iteration 1 prototype said there was a sign in front of me when there wasn't. A sighted tester can catch that; a blind user can't. That led to adversarial design, which Carl DiSalvo describes as design that builds disagreement into a technology instead of hiding it. The question for this iteration: *what if users could question the AI?* Two changes follow from it. First, Wayfinder stops giving directions. Instead of "walk along the wall until you feel the elevator panel," it says "there's an elevator panel on the wall to your right," a description users can check by cane or hand, so they decide where to go. Second, a **Challenge** button sends the answer to a second AI, which rechecks the photos and the first answer for hallucinations. The second AI can be wrong too, but when the two disagree, that's a signal to slow down. Blind users shouldn't have to verify the AI alone.
+
 Wayfinder is a photo-and-chat app for blind and low-vision users. On this branch it does two
 things and deliberately stops there:
 
