@@ -298,7 +298,9 @@ class LiveModeTests(unittest.TestCase):
     def test_invalid_payloads(self):
         for bad in [None, self.live_payload(frame=None), self.live_payload(frame={"mimeType": "image/gif", "data": ""}),
                     self.live_payload(settings=None), self.live_payload(goal="x" * 4001),
-                    self.live_payload(recent=["a"] * 6), self.live_payload(recent=[5])]:
+                    self.live_payload(recent=["a"] * 9), self.live_payload(recent=[5]),
+                    self.live_payload(recent=[{"text": "Go ahead.", "direction": "sideways"}]),
+                    self.live_payload(recent=[{"text": "Go ahead.", "secondsAgo": -1}])]:
             with self.subTest(bad=str(bad)[:60]), self.assertRaises(errors.APIError):
                 live.build_live_body(bad)
 
@@ -334,6 +336,43 @@ class LiveModeTests(unittest.TestCase):
                                  base_url="http://127.0.0.1:4173") as response:
                     results.append(response.get_json()["kind"])
         self.assertEqual(results, ["quiet", "hazard", "say"], "repeats are dropped, hazards never are")
+
+    def ahead(self, text="Go straight down the hallway.", seconds=12):
+        return {"text": text, "direction": "ahead", "secondsAgo": seconds}
+
+    def test_prompt_names_the_standing_direction_and_ages(self):
+        body = live.build_live_body(self.live_payload(recent=[self.ahead()]))
+        text = body["messages"][1]["content"][0]["text"]
+        self.assertIn("12 seconds ago: Go straight down the hallway. (direction: ahead)", text)
+        self.assertIn('Standing direction: ahead, from your update "Go straight down the hallway."', text)
+        self.assertIn("STANDING DIRECTION", body["messages"][0]["content"])
+        self.assertIn("Standing direction: none.", live.build_live_body(self.live_payload())["messages"][1]["content"][0]["text"])
+
+    def test_standing_direction_ends_with_any_new_direction(self):
+        updates = lambda *items: live.recent_updates({"recent": list(items)})
+        self.assertEqual(live.standing_direction(updates(self.ahead()))["direction"], "ahead")
+        self.assertEqual(live.standing_direction(updates(self.ahead(), {"text": "Sign for room 302 on the right."}))["direction"], "ahead")
+        for later in ["left", "right", "back", "stop", "arrived"]:
+            with self.subTest(later=later):
+                self.assertIsNone(live.standing_direction(updates(self.ahead(), {"text": "x", "direction": later})))
+        self.assertIsNone(live.standing_direction(updates("Doorway ahead on your left.")), "plain strings still work")
+
+    def test_restating_a_standing_ahead_is_dropped(self):
+        updates = live.recent_updates({"recent": [self.ahead()]})
+        say = lambda text, direction="ahead": {"kind": "say", "text": text, "direction": direction}
+        for text in ["Keep going straight.", "Continue forward down the hallway.", "Keep walking ahead, you're on track.",
+                     "The corridor continues straight ahead."]:
+            with self.subTest(text=text):
+                self.assertTrue(live.is_continuation(say(text), updates))
+        self.assertFalse(live.is_continuation(say("Keep going; the sign for room 302 is coming up on your right."), updates))
+        self.assertFalse(live.is_continuation(say("Turn left at the doorway.", "left"), updates))
+        self.assertFalse(live.is_continuation(say("Keep going straight."), []), "the first ahead is always spoken")
+
+        client = server.app.test_client()
+        with patch.dict(os.environ, ENV), patch.object(server, "call_gemini", return_value="SAY: Keep walking forward.\nDIRECTION: ahead"):
+            os.environ.pop("VERIFIER_MODEL", None)
+            with client.post("/api/live", json=self.live_payload(recent=[self.ahead()]), base_url="http://127.0.0.1:4173") as response:
+                self.assertEqual(response.get_json()["kind"], "quiet")
 
     def test_prompts_ask_for_only_new_information(self):
         self.assertIn("Say only what is new", gemini.build_system_prompt(default_settings()))

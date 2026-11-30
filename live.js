@@ -13,7 +13,7 @@ const MAX_LIVE_MS = 10 * 60 * 1000;    // stop after 10 minutes to protect batte
 const FRAME_TIMEOUT_MS = 25000;
 const MAX_FAILURES = 3;
 const FRAME_MAX_DIMENSION = 1024;
-const RECENT_LIMIT = 5;
+const RECENT_LIMIT = 8;           // must not exceed MAX_RECENT_UPDATES in live.py
 
 const liveButton = document.querySelector("#live-button");
 const livePanel = document.querySelector("#live-panel");
@@ -91,6 +91,13 @@ function announce(kind, text, direction) {
   // Speaking cancels anything older, so a hazard always cuts in.
 }
 
+function recentForRequest(current) {
+  const now = Date.now();
+  return current.recent.map(({ text, direction, at }) => ({
+    text, direction, secondsAgo: Math.min(3600, Math.max(0, Math.round((now - at) / 1000))),
+  }));
+}
+
 async function checkFrame(current, getSettings, getGoal) {
   const frame = captureFrame();
   if (!frame) return;
@@ -101,7 +108,9 @@ async function checkFrame(current, getSettings, getGoal) {
     const response = await apiFetch("/api/live", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ frame, settings: getSettings(), goal: getGoal(), recent: current.recent }),
+      // What Live mode said, with its direction and how long ago, so the model knows
+      // which direction the user is already following and doesn't keep repeating it.
+      body: JSON.stringify({ frame, settings: getSettings(), goal: getGoal(), recent: recentForRequest(current) }),
       signal: controller.signal,
     });
     const data = await response.json();
@@ -109,7 +118,8 @@ async function checkFrame(current, getSettings, getGoal) {
     if (!response.ok) throw new Error(data.error || "Live mode request failed.");
     current.failures = 0;
     if ((data.kind === "say" || data.kind === "hazard") && data.text) {
-      current.recent = [...current.recent, data.text].slice(-RECENT_LIMIT);
+      const direction = data.kind === "hazard" ? "stop" : (data.direction || "none");
+      current.recent = [...current.recent, { text: data.text, direction, at: Date.now() }].slice(-RECENT_LIMIT);
       announce(data.kind, data.text, data.direction);
     }
   } catch (error) {

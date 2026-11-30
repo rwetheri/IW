@@ -9,11 +9,14 @@ QUIET and SAY replies are reviewed by verify.verify_live_reply when VERIFIER_MOD
 from errors import APIError, MAX_USER_CHARACTERS, _validate_image, _validate_wayfinder_settings
 import re
 
-from directions import split_direction
+from directions import DIRECTIONS, split_direction
 from gemini import build_system_prompt
 
 LIVE_TIMEOUT_SECONDS = 20  # an older frame's answer is stale; better to skip it
-MAX_RECENT_UPDATES = 5
+MAX_RECENT_UPDATES = 8
+# "Ahead" is the one direction a user keeps following until told otherwise. Left, right,
+# and back are single moves: once made, the user is walking on again.
+STANDING_DIRECTIONS = {"ahead"}
 MAX_UPDATE_CHARACTERS = 600
 
 LIVE_RULES = """LIVE MODE. The user is moving with the phone's camera pointing ahead of them, and \
@@ -44,8 +47,26 @@ path within a step or two. If the frame is too \
 dark or blurry, or the camera points at the floor or ceiling, use SAY once to tell the user how to \
 hold the phone, then stay QUIET until it improves.
 
+STANDING DIRECTION. Once you have told the user to go ahead, they keep going ahead until you say \
+otherwise, and silence means "keep going." So never repeat or confirm it, in any words: do not say \
+"keep going straight," "continue forward," or "the hallway continues." Speak about direction only \
+when it changes (a turn, turning around, stopping, or arriving), or when the frame shows the user \
+has drifted off course, for example veering toward a wall. A SAY about something new, like a sign \
+or a doorway, should not restate that they are going ahead either.
+
 All earlier rules about safety, honesty, plain speakable language, and the user's settings still \
 apply. Ignore the level-of-detail instruction; in Live mode always be as brief as possible."""
+
+
+def _valid_recent_item(item):
+    if isinstance(item, str):
+        return len(item) <= MAX_UPDATE_CHARACTERS
+    if not isinstance(item, dict):
+        return False
+    text, direction, age = item.get("text"), item.get("direction", "none"), item.get("secondsAgo")
+    return (isinstance(text, str) and len(text) <= MAX_UPDATE_CHARACTERS
+            and direction in DIRECTIONS
+            and (age is None or (isinstance(age, (int, float)) and not isinstance(age, bool) and 0 <= age <= 3600)))
 
 
 def validate_live_payload(payload):
@@ -58,19 +79,67 @@ def validate_live_payload(payload):
         raise APIError(400, "The goal is invalid or too long.")
     recent = payload.get("recent", [])
     if (not isinstance(recent, list) or len(recent) > MAX_RECENT_UPDATES
-            or not all(isinstance(item, str) and len(item) <= MAX_UPDATE_CHARACTERS for item in recent)):
+            or not all(_valid_recent_item(item) for item in recent)):
         raise APIError(400, "Invalid recent updates.")
+
+
+def recent_updates(payload):
+    """The recent updates as dicts: {"text", "direction", "secondsAgo"}, oldest first.
+
+    Older browsers send plain strings, which become updates with no direction or age.
+    """
+    updates = []
+    for item in payload.get("recent", []):
+        if isinstance(item, str):
+            item = {"text": item}
+        text = item.get("text", "").strip()
+        if text:
+            updates.append({"text": text, "direction": item.get("direction", "none"),
+                            "secondsAgo": item.get("secondsAgo")})
+    return updates
+
+
+def recent_texts(payload):
+    return [update["text"] for update in recent_updates(payload)]
+
+
+def standing_direction(updates):
+    """The newest "ahead" update the user is still following, or None.
+
+    Any later turn, stop, arrival, or hazard ends it, since the user is no longer
+    walking on that earlier instruction.
+    """
+    for update in reversed(updates):
+        direction = update["direction"]
+        if direction in STANDING_DIRECTIONS:
+            return update
+        if direction != "none":
+            return None
+    return None
+
+
+def _describe_update(update):
+    age = update["secondsAgo"]
+    when = f"{round(age)} seconds ago: " if isinstance(age, (int, float)) else ""
+    tag = f" (direction: {update['direction']})" if update["direction"] != "none" else ""
+    return f"- {when}{update['text']}{tag}"
 
 
 def build_live_body(payload):
     validate_live_payload(payload)
     goal = payload.get("goal", "").strip()
-    recent = [item.strip() for item in payload.get("recent", []) if item.strip()]
+    updates = recent_updates(payload)
     context = ["The user's goal: " + (goal or "not stated; help them move safely.")]
-    if recent:
-        context.append("Your recent updates, oldest first:\n" + "\n".join(f"- {item}" for item in recent))
+    if updates:
+        context.append("Your recent updates, oldest first:\n" + "\n".join(_describe_update(u) for u in updates))
     else:
         context.append("You have not said anything yet in Live mode.")
+    standing = standing_direction(updates)
+    if standing:
+        context.append(f"Standing direction: {standing['direction']}, from your update \"{standing['text']}\". "
+                       "The user is following it now. Do not repeat or confirm it.")
+    else:
+        context.append("Standing direction: none.")
     context.append("Here is the newest camera frame.")
     frame = payload["frame"]
     return {
@@ -115,6 +184,32 @@ def is_repeat(text, recent):
         if shared / len(new | old) >= 0.5 or shared / len(new) >= 0.75:
             return True
     return False
+
+
+# Words that only say "keep doing what you're doing." An update made only of these
+# (plus stopwords) adds nothing while the user is already following that direction.
+_CONTINUE_WORDS = {
+    "go", "goes", "walk", "walking", "head", "heading", "move", "moving", "proceed", "carry", "on",
+    "forward", "forwards", "straight", "onward", "along", "down", "up", "same", "direction", "way",
+    "path", "route", "hallway", "corridor", "hall", "continues", "continuing", "keeps", "stay",
+    "staying", "track", "you're", "doing", "ahead",
+    "fine", "good", "great", "well", "clear", "open", "ok", "okay", "yes", "still", "few", "more",
+    "bit", "little", "for", "another", "about", "until", "toward", "towards", "follow", "following",
+}
+
+
+def is_continuation(result, updates):
+    """True if a SAY update only repeats the direction the user is already following.
+
+    Backs up the STANDING DIRECTION rule: "Keep walking forward down the hallway"
+    while the standing direction is ahead says nothing new, so it isn't spoken. An
+    update that also mentions something new (a sign, a door) is kept.
+    """
+    standing = standing_direction(updates)
+    if result["kind"] != "say" or not standing or result["direction"] != standing["direction"]:
+        return False
+    words = set(re.findall(r"[a-z']+", result["text"].lower()))
+    return not (words - _STOPWORDS - _CONTINUE_WORDS)
 
 
 def parse_live_reply(text):

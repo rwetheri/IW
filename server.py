@@ -13,7 +13,7 @@ from flask import Flask, abort, redirect, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 from gemini import build_request_body, call_gemini, DEFAULT_MODEL
 from verify import verifier_model, verify_answer, verify_live_reply
-from live import LIVE_TIMEOUT_SECONDS, build_live_body, is_repeat, parse_live_reply
+from live import LIVE_TIMEOUT_SECONDS, build_live_body, is_continuation, is_repeat, parse_live_reply, recent_texts, recent_updates
 from directions import split_direction
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
 
@@ -57,8 +57,10 @@ def live():
     # VERIFIER_MODEL is set) and can turn a missed obstacle into a hazard. Hazards
     # skip the check and are passed on at once.
     result, verification = verify_live_reply(payload, draft, call_gemini)
-    # Drop updates that only restate a recent one. Hazards are always passed on.
-    if result["kind"] == "say" and is_repeat(result["text"], payload.get("recent", [])):
+    # Drop updates that only restate a recent one, or only repeat the direction the
+    # user is already following. Hazards are always passed on.
+    if result["kind"] == "say" and (is_repeat(result["text"], recent_texts(payload))
+                                    or is_continuation(result, recent_updates(payload))):
         result = {"kind": "quiet", "text": "", "direction": "none"}
     return {**result, "verification": verification}
 

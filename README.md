@@ -2,7 +2,7 @@
 
 > **Iteration 4 of 4 (in progress).** Branches: `reflective-design` is Iteration 1; `adversarial-design` is Iteration 2; `value-sensitive` is Iteration 3; `main` is the latest version (Iteration 4).
 >
-> Iteration 4 builds on Iteration 3 (`value-sensitive`). So far it brings the embedded challenger into Live mode: a second AI model now reviews Live mode's ordinary updates, and the frames where it chose to stay quiet, before the user hears anything. It can correct a wrong direction or an invented fact, or turn a missed obstacle into a hazard warning. Hazard warnings themselves still skip the check and are spoken at once, because a late warning is worse than an unchecked one. Still to come: an onboarding quiz that sets the app up from a few questions, so a blind user can configure it without sighted help.
+> Iteration 4 builds on Iteration 3 (`value-sensitive`). So far it brings the embedded challenger into Live mode, and makes Live mode remember the direction it last gave so it doesn't repeat "keep going straight" every few seconds. The challenger: a second AI model now reviews Live mode's ordinary updates, and the frames where it chose to stay quiet, before the user hears anything. It can correct a wrong direction or an invented fact, or turn a missed obstacle into a hazard warning. Hazard warnings themselves still skip the check and are spoken at once, because a late warning is worse than an unchecked one. Still to come: an onboarding quiz that sets the app up from a few questions, so a blind user can configure it without sighted help.
 
 Wayfinder is a photo-and-chat app that helps blind and low-vision users navigate unmapped indoor
 spaces. A user takes one or more photos of what's around them, optionally types or speaks a
@@ -376,6 +376,13 @@ an update can arrive several seconds after the camera saw something.
   (`live.py`). Anything else counts as quiet, so stray model text is never spoken. Hazards skip the
   second-AI check, since a late warning is worse than an unchecked one. Live mode gives up on a frame
   after 20 seconds.
+- **Live mode remembers the direction it gave.** Each update the browser sends back includes its
+  direction and how many seconds ago it was said (up to the last 8). Once Live mode says to go
+  ahead, that becomes the *standing direction*: the prompt tells the model the user is following
+  it, and that silence means "keep going," so it shouldn't say "keep going straight" every few
+  seconds. As a backup, `is_continuation()` drops any update that only restates a standing ahead
+  ("Continue forward down the hallway"), but keeps one that adds something new ("…the sign for
+  room 302 is on your right"). Any turn, stop, arrival, or hazard ends the standing direction.
 - **The embedded challenger in Live mode.** When `VERIFIER_MODEL` is set, every `QUIET` or `SAY`
   reply is reviewed by the second model before anything is spoken (`verify.verify_live_reply`). It
   sees the same frame, goal, and recent updates, approves by default, and may only revise for the

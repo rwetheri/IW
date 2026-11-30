@@ -285,7 +285,10 @@ assert.equal(elements.get("#live-update").textContent, "Doorway ahead on your le
 run("session.cancelWait()");
 await tick(); await tick();
 assert.equal(liveCalls.length, 3);
-assert.deepEqual(liveCalls[2].body.recent, ["Doorway ahead on your left."]);
+assert.equal(liveCalls[2].body.recent.length, 1);
+assert.equal(liveCalls[2].body.recent[0].text, "Doorway ahead on your left.");
+assert.equal(liveCalls[2].body.recent[0].direction, "left", "each update carries its direction");
+assert.equal(typeof liveCalls[2].body.recent[0].secondsAgo, "number", "and how long ago it was said");
 liveCalls[2].reply({ kind: "hazard", text: "Stop. Chair directly ahead.", direction: "stop" });
 await new Promise((resolve) => setTimeout(resolve, 80));
 assert.equal(JSON.stringify(vibrations.at(-1)), "[80,60,80,60,80,60,80,60,80,60,80,60,80,60,80]");
