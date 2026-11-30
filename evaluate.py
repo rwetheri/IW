@@ -237,6 +237,29 @@ def run_photo(row, folder, live_runs):
     return result
 
 
+def debug_check(row, folder):
+    """Send one photo's review request to the second model with full error details."""
+    from verify import build_review_body
+    jpeg = to_jpeg(folder / row["photo"].strip())
+    image = {"mimeType": "image/jpeg", "data": base64.b64encode(jpeg).decode()}
+    payload = {"settings": SETTINGS, "messages": [{"role": "user", "text": row.get("question") or "What's in front of me?",
+                                                   "images": [image]}]}
+    body = build_review_body(payload, "There is a door ahead on your left.\nDIRECTION: none")
+    print(f"Photo {row['photo']}: {len(jpeg) // 1024} KB JPEG. Sending a review request to {verifier_model()} ...")
+    try:
+        print("Reply:", call_gemini(body, diagnostic=True, model=verifier_model(), timeout=60))
+    except APIError as error:
+        print("Error:", error.message)
+    print("\nSame request without the photo:")
+    for message in body["messages"]:
+        if isinstance(message["content"], list):
+            message["content"] = [part for part in message["content"] if part.get("type") != "image_url"]
+    try:
+        print("Reply:", call_gemini(body, diagnostic=True, model=verifier_model(), timeout=60))
+    except APIError as error:
+        print("Error:", error.message)
+
+
 def summarize_times(results):
     def stats(values):
         values = [v for v in values if v is not None]
@@ -284,6 +307,8 @@ def main(argv=None):
     parser.add_argument("--live-runs", type=int, default=1, help="Live mode timing runs per photo (default 1; 0 to skip)")
     parser.add_argument("--baseline", default="reflective-design", help="branch to compare against (default: Iteration 1)")
     parser.add_argument("--no-iteration-1", action="store_true", help="skip the Iteration 1 comparison")
+    parser.add_argument("--debug-check", action="store_true",
+                        help="send the first photo to the second model and print its full error, then stop")
     args = parser.parse_args(argv)
     folder = args.folder.expanduser().resolve()
     if not folder.is_dir():
@@ -297,6 +322,9 @@ def main(argv=None):
     if not verifier_model():
         raise SystemExit("Set VERIFIER_MODEL in .env to a second model, different from SANDBOX_MODEL, so there's a check to measure.")
     rows = read_labels(folder, labels_path)
+    if args.debug_check:
+        debug_check(rows[0], folder)
+        return
     results = []
     for number, row in enumerate(rows, 1):
         print(f"[{number}/{len(rows)}] {row['photo']} ...", end=" ", flush=True)
