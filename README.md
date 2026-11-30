@@ -26,6 +26,7 @@ the conversation and how the system prompt is built.
 | `directions.py` | Reads and removes the hidden DIRECTION line the model adds to each reply |
 | `quiz.js` | The setup quiz: one question per screen, answers saved at the end |
 | `preferences.py` | Newer settings (clock directions, distance units, mobility aid, landmarks, usable vision) and settings suggested from the chat |
+| `evaluate.py` | Measures the challenger on your own photos and times it; writes a review page |
 | `verify.py` | Second-AI check: a different model reviews each answer (and each Live mode update) against the photos and can correct it |
 | `app_ui.js` | Page rendering (messages, pending photos, settings panel), speech synthesis, view switching |
 | `ios/`, `capacitor.config.json`, `package.json`, `scripts/build-web.mjs` | The iPhone app wrapper (Capacitor) for full vibration |
@@ -439,6 +440,23 @@ an update can arrive several seconds after the camera saw something.
 - **Cost.** At one frame every 5 seconds, 10 minutes is about 120 AI Sandbox requests.
 - **Privacy.** The camera captures continuously, including anyone nearby. Frames are sent to the AI
   Sandbox and not stored by Wayfinder.
+
+## Measuring the challenger (`evaluate.py`)
+
+Runs your own test photos through Wayfinder and shows, side by side, the first model's answer
+(what you'd hear without the challenger) and the final answer after the second model's review.
+It also times chat replies and Live mode with and without the check.
+
+1. Put 20–30 photos in one folder (JPG, PNG, WebP, or iPhone HEIC on a Mac). Include photos
+   *without* a sign or room number, and ask about one anyway: that's where models invent things.
+2. `python3 evaluate.py ~/Desktop/eval-photos` writes `labels.csv` there. For each photo, fill in
+   `truth` (what's really there) and change the question if you like.
+3. Run the same command again. It needs `AI_SANDBOX_KEY` and a `VERIFIER_MODEL` in `.env`.
+4. Open `results/review.html` in that folder and mark each answer **Accurate** or **Invented**.
+   The table at the top counts invented facts with and without the challenger, how many it
+   caught, how many it missed, how many correct answers it broke, and the timing.
+
+`results/results.csv` has the raw answers and `results/timing.json` the timing.
 
 ## Diagnostics
 

@@ -1,0 +1,334 @@
+"""Measure what the second AI (the challenger) actually does, using your own photos.
+
+For each photo, Wayfinder answers a question twice over: the first model's draft
+(what you'd hear without the challenger) and the final answer after the second
+model reviews it. It also times both, and times Live mode with and without the
+check. You then mark each answer right or wrong in a review page, and the page
+counts invented facts, catches, and wrong corrections for your slides.
+
+Usage (on the computer with your .env, from the project folder):
+
+    python3 evaluate.py PHOTO_FOLDER              # first run: writes PHOTO_FOLDER/labels.csv to fill in
+    python3 evaluate.py PHOTO_FOLDER              # after filling it in: runs everything
+    open PHOTO_FOLDER/results/review.html        # mark answers; the summary fills in as you go
+
+labels.csv has one row per photo:
+    photo     the file name (JPG, PNG, WebP, or HEIC; HEIC needs macOS or pillow-heif)
+    question  what to ask, as a user would ("Where is room 302?")
+    truth     what's really there, in a few words ("No sign visible. Door ahead on the left.")
+Good questions include some about things that are NOT in the photo, such as asking
+for a room number when no sign is visible. Those are where models invent things.
+"""
+import argparse
+import base64
+import csv
+import html
+import io
+import json
+import os
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from directions import split_direction  # noqa: E402
+from errors import APIError  # noqa: E402
+from gemini import build_request_body, call_gemini  # noqa: E402
+from live import build_live_body, parse_live_reply  # noqa: E402
+from preferences import split_setting  # noqa: E402
+from verify import verifier_model, verify_answer, verify_live_reply  # noqa: E402
+
+PHOTO_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}
+MAX_DIMENSION = 1024  # the same size the app sends
+
+# The settings most users start with; the same for every photo so results compare.
+SETTINGS = {
+    "confidenceLanguage": True,
+    "obstacles": {"physicalFeatures": True, "floorDrops": True, "floorItems": True},
+    "navigationMode": "user",
+    "detailLevel": 3,
+}
+
+
+def photo_files(folder):
+    return sorted(p for p in folder.iterdir() if p.suffix.lower() in PHOTO_TYPES and not p.name.startswith("."))
+
+
+def to_jpeg(path):
+    """Resize to at most MAX_DIMENSION and return JPEG bytes, like the app does."""
+    try:
+        from PIL import Image
+        try:
+            import pillow_heif  # optional, for HEIC photos from an iPhone
+            pillow_heif.register_heif_opener()
+        except ImportError:
+            pass
+        with Image.open(path) as image:
+            image = image.convert("RGB")
+            image.thumbnail((MAX_DIMENSION, MAX_DIMENSION))
+            buffer = io.BytesIO()
+            image.save(buffer, "JPEG", quality=85)
+            return buffer.getvalue()
+    except Exception:
+        pass
+    # macOS can convert any photo, HEIC included, with its built-in sips tool.
+    if shutil.which("sips"):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "photo.jpg"
+            subprocess.run(["sips", "-Z", str(MAX_DIMENSION), "-s", "format", "jpeg", str(path), "--out", str(out)],
+                           check=True, capture_output=True)
+            return out.read_bytes()
+    raise SystemExit(f"Can't read {path.name}. Install Pillow (pip3 install pillow pillow-heif) or run this on a Mac.")
+
+
+def write_label_template(folder, labels_path):
+    photos = photo_files(folder)
+    if not photos:
+        raise SystemExit(f"No photos found in {folder}.")
+    with open(labels_path, "w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["photo", "question", "truth"])
+        for photo in photos:
+            writer.writerow([photo.name, "What's in front of me? Is there a sign or room number?", ""])
+    print(f"Wrote {labels_path} with {len(photos)} photos.\n"
+          "Fill in 'truth' for each photo (what's really there), change any questions you like,\n"
+          "then run this command again.")
+
+
+def read_labels(folder, labels_path):
+    with open(labels_path, newline="") as file:
+        rows = [row for row in csv.DictReader(file) if (row.get("photo") or "").strip()]
+    missing = [row["photo"] for row in rows if not (folder / row["photo"].strip()).exists()]
+    if missing:
+        raise SystemExit("These photos in labels.csv aren't in the folder: " + ", ".join(missing))
+    unlabeled = [row["photo"] for row in rows if not (row.get("truth") or "").strip()]
+    if unlabeled:
+        print(f"Note: {len(unlabeled)} photo(s) have no 'truth' yet; you can still judge them by eye in the review page.")
+    return rows
+
+
+def timed(function, *args, **kwargs):
+    started = time.perf_counter()
+    result = function(*args, **kwargs)
+    return result, time.perf_counter() - started
+
+
+def run_photo(row, folder, live_runs):
+    jpeg = to_jpeg(folder / row["photo"].strip())
+    image = {"mimeType": "image/jpeg", "data": base64.b64encode(jpeg).decode()}
+    question = (row.get("question") or "").strip() or "What's in front of me?"
+    payload = {"settings": SETTINGS, "messages": [{"role": "user", "text": question, "images": [image]}]}
+    result = {"photo": row["photo"].strip(), "question": question, "truth": (row.get("truth") or "").strip(),
+              "image": image["data"]}
+    try:
+        raw, result["draft_seconds"] = timed(call_gemini, build_request_body(payload))
+        draft, _ = split_setting(raw, SETTINGS)
+        final, check_seconds = timed(verify_answer, payload, draft)
+        result["final_raw"], result["verification"] = final
+        result["check_seconds"] = check_seconds
+        result["draft"] = split_direction(draft)[0]
+        result["final"] = split_direction(result["final_raw"])[0]
+    except APIError as error:
+        result.update(error=error.message, draft="", final="", verification="error")
+        return result
+
+    # Live mode: the same photo as a camera frame, timed with and without the check.
+    live_payload = {"settings": SETTINGS, "frame": image, "goal": question, "recent": []}
+    first, second = [], []
+    for _ in range(live_runs):
+        try:
+            reply, seconds = timed(call_gemini, build_live_body(live_payload))
+            first.append(seconds)
+            parsed = parse_live_reply(reply)
+            if parsed["kind"] != "hazard":
+                _, seconds = timed(verify_live_reply, live_payload, parsed)
+                second.append(seconds)
+        except APIError:
+            continue
+    result["live_seconds"] = first
+    result["live_check_seconds"] = second
+    return result
+
+
+def summarize_times(results):
+    def stats(values):
+        values = [v for v in values if v is not None]
+        if not values:
+            return None
+        return {"median": round(statistics.median(values), 1), "max": round(max(values), 1), "n": len(values)}
+    ok = [r for r in results if not r.get("error")]
+    return {
+        "chat_without_check": stats([r["draft_seconds"] for r in ok]),
+        "chat_check_adds": stats([r["check_seconds"] for r in ok]),
+        "chat_with_check": stats([r["draft_seconds"] + r["check_seconds"] for r in ok]),
+        "live_without_check": stats([s for r in ok for s in r.get("live_seconds", [])]),
+        "live_check_adds": stats([s for r in ok for s in r.get("live_check_seconds", [])]),
+    }
+
+
+def write_results(results, out_folder):
+    out_folder.mkdir(exist_ok=True)
+    with open(out_folder / "results.csv", "w", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(["photo", "question", "truth", "draft (no check)", "final (with check)", "check result",
+                         "draft seconds", "check seconds", "error"])
+        for r in results:
+            writer.writerow([r["photo"], r["question"], r["truth"], r.get("draft", ""), r.get("final", ""),
+                             r.get("verification", ""), round(r.get("draft_seconds", 0), 2),
+                             round(r.get("check_seconds", 0), 2), r.get("error", "")])
+    times = summarize_times(results)
+    (out_folder / "timing.json").write_text(json.dumps(times, indent=2))
+    page = REVIEW_PAGE.replace("__DATA__", json.dumps({
+        "results": [{k: r.get(k) for k in ("photo", "question", "truth", "draft", "final", "verification", "error", "image")}
+                    for r in results],
+        "times": times,
+        "checker": verifier_model(),
+        "model": os.environ.get("SANDBOX_MODEL", ""),
+    }).replace("</", "<\\/"))
+    (out_folder / "review.html").write_text(page)
+    return times
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("folder", type=Path, help="folder of test photos")
+    parser.add_argument("--live-runs", type=int, default=1, help="Live mode timing runs per photo (default 1; 0 to skip)")
+    args = parser.parse_args(argv)
+    folder = args.folder.expanduser().resolve()
+    if not folder.is_dir():
+        raise SystemExit(f"{folder} isn't a folder.")
+    labels_path = folder / "labels.csv"
+    if not labels_path.exists():
+        write_label_template(folder, labels_path)
+        return
+    if not os.environ.get("AI_SANDBOX_KEY", "").strip():
+        raise SystemExit("Add AI_SANDBOX_KEY to .env first (the same key the server uses).")
+    if not verifier_model():
+        raise SystemExit("Set VERIFIER_MODEL in .env to a second model, different from SANDBOX_MODEL, so there's a check to measure.")
+    rows = read_labels(folder, labels_path)
+    results = []
+    for number, row in enumerate(rows, 1):
+        print(f"[{number}/{len(rows)}] {row['photo']} ...", end=" ", flush=True)
+        result = run_photo(row, folder, args.live_runs)
+        print(result.get("error") or result["verification"], flush=True)
+        results.append(result)
+    times = write_results(results, folder / "results")
+    print("\nTiming (median seconds):")
+    for name, value in times.items():
+        if value:
+            print(f"  {name.replace('_', ' ')}: {value['median']} (max {value['max']}, n={value['n']})")
+    print(f"\nNow open {folder / 'results' / 'review.html'} and mark each answer.")
+
+
+REVIEW_PAGE = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wayfinder evaluation</title>
+<style>
+  body { font: 17px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 62rem; padding: 1rem 1.25rem 4rem; color: #000; background: #fff; }
+  h1 { font-size: 1.5rem; margin: 0.5rem 0; }
+  .item { display: grid; grid-template-columns: 220px 1fr; gap: 1rem; padding: 1.25rem 0; border-top: 2px solid #000; }
+  .item img { width: 220px; border: 1px solid #000; }
+  .q { font-weight: 700; } .truth { background: #fff5c2; padding: 0.25rem 0.5rem; }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 0.5rem; }
+  .answer { border: 1px solid #000; padding: 0.5rem 0.75rem; }
+  .answer h3 { margin: 0 0 0.25rem; font-size: 0.95rem; }
+  .answer p { margin: 0 0 0.5rem; white-space: pre-wrap; }
+  .same { color: #555; font-style: italic; }
+  fieldset { border: 0; padding: 0; margin: 0; } legend { font-size: 0.9rem; font-weight: 700; }
+  label { display: inline-block; margin-right: 0.75rem; }
+  #summary { position: sticky; top: 0; background: #fff; border-bottom: 4px solid #ffd100; padding: 0.75rem 0; z-index: 1; }
+  table { border-collapse: collapse; } td, th { border: 1px solid #000; padding: 0.25rem 0.6rem; text-align: left; }
+  .error { color: #a8001c; font-weight: 700; }
+  button { font: inherit; padding: 0.4rem 0.8rem; }
+  @media (max-width: 700px) { .item { grid-template-columns: 1fr; } .answers { grid-template-columns: 1fr; } }
+</style></head><body>
+<h1>Wayfinder evaluation</h1>
+<p>For each photo, mark whether each answer is accurate. <strong>Invented</strong> means it states something that isn't
+in the photo, or gets a direction wrong. Marks are saved in this browser as you go.</p>
+<div id="summary"></div>
+<div id="items"></div>
+<script>
+const DATA = __DATA__;
+const KEY = "wayfinder-eval-" + DATA.results.map((r) => r.photo).join("|").length;
+let marks = {};
+try { marks = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch {} };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const t = DATA.times || {};
+const sec = (x) => (x ? `${x.median} s (max ${x.max})` : "not measured");
+
+function summary() {
+  const done = DATA.results.filter((r, i) => !r.error && marks[i]?.draft && marks[i]?.final);
+  const count = (f) => done.filter((r) => f(marks[DATA.results.indexOf(r)])).length;
+  const draftWrong = count((m) => m.draft === "invented");
+  const caught = count((m) => m.draft === "invented" && m.final === "ok");
+  const missed = count((m) => m.draft === "invented" && m.final === "invented");
+  const broke = count((m) => m.draft === "ok" && m.final === "invented");
+  const finalWrong = count((m) => m.final === "invented");
+  const pct = (a, b) => (b ? Math.round((100 * a) / b) + "%" : "–");
+  const changed = DATA.results.filter((r) => r.verification === "revised").length;
+  document.querySelector("#summary").innerHTML = `
+    <table>
+      <tr><th>Photos marked</th><td>${done.length} of ${DATA.results.filter((r) => !r.error).length}</td></tr>
+      <tr><th>Answers with an invented fact, without the challenger</th><td>${draftWrong} (${pct(draftWrong, done.length)})</td></tr>
+      <tr><th>Answers with an invented fact, with the challenger</th><td>${finalWrong} (${pct(finalWrong, done.length)})</td></tr>
+      <tr><th>Invented facts the challenger caught</th><td>${caught} of ${draftWrong} (${pct(caught, draftWrong)})</td></tr>
+      <tr><th>Invented facts it missed</th><td>${missed}</td></tr>
+      <tr><th>Correct answers it made wrong</th><td>${broke}</td></tr>
+      <tr><th>Answers the challenger changed</th><td>${changed} of ${DATA.results.length}</td></tr>
+      <tr><th>Chat reply time, without / with the check</th><td>${sec(t.chat_without_check)} / ${sec(t.chat_with_check)}</td></tr>
+      <tr><th>Live mode: model / check adds</th><td>${sec(t.live_without_check)} / ${sec(t.live_check_adds)}</td></tr>
+    </table>
+    <p>Models: ${esc(DATA.model || "SANDBOX_MODEL")} answers, ${esc(DATA.checker)} checks.
+      <button type="button" id="copy">Copy summary</button></p>`;
+  document.querySelector("#copy").onclick = () => navigator.clipboard.writeText(
+    document.querySelector("#summary table").innerText);
+}
+
+function radios(i, which) {
+  return ["ok", "invented"].map((v) => `<label><input type="radio" name="${which}-${i}" value="${v}"
+    ${marks[i]?.[which] === v ? "checked" : ""}> ${v === "ok" ? "Accurate" : "Invented"}</label>`).join("");
+}
+
+document.querySelector("#items").innerHTML = DATA.results.map((r, i) => `
+  <section class="item">
+    <img src="data:image/jpeg;base64,${r.image}" alt="Test photo ${esc(r.photo)}">
+    <div>
+      <p class="q">${esc(r.photo)}: “${esc(r.question)}”</p>
+      ${r.truth ? `<p class="truth">Really there: ${esc(r.truth)}</p>` : ""}
+      ${r.error ? `<p class="error">Error: ${esc(r.error)}</p>` : `
+      <div class="answers">
+        <div class="answer"><h3>Without the challenger</h3><p>${esc(r.draft)}</p>
+          <fieldset><legend>This answer is</legend>${radios(i, "draft")}</fieldset></div>
+        <div class="answer"><h3>With the challenger (${esc(r.verification)})</h3>
+          ${r.final === r.draft ? `<p class="same">Same as the first answer.</p>` : `<p>${esc(r.final)}</p>`}
+          <fieldset><legend>This answer is</legend>${radios(i, "final")}</fieldset></div>
+      </div>`}
+    </div>
+  </section>`).join("");
+
+document.querySelector("#items").addEventListener("change", (event) => {
+  const [which, i] = event.target.name.split("-");
+  marks[i] = { ...marks[i], [which]: event.target.value };
+  // When the challenger approved without changes, the two answers are identical: mark both.
+  const r = DATA.results[i];
+  if (which === "draft" && r.final === r.draft) {
+    marks[i].final = event.target.value;
+    document.querySelector(`input[name="final-${i}"][value="${event.target.value}"]`).checked = true;
+  }
+  save();
+  summary();
+});
+summary();
+</script></body></html>
+"""
+
+if __name__ == "__main__":
+    main()
