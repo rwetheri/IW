@@ -14,6 +14,7 @@ from werkzeug.exceptions import HTTPException
 from gemini import build_request_body, call_gemini, DEFAULT_MODEL
 from verify import verifier_model, verify_answer, verify_live_reply
 from live import LIVE_TIMEOUT_SECONDS, build_live_body, is_continuation, is_repeat, parse_live_reply, recent_texts, recent_updates
+from closers import trim_closers
 from directions import split_direction
 from preferences import split_setting
 from errors import APIError, model_error, request_error, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE
@@ -45,6 +46,7 @@ def chat():
     answer, verification = verify_answer(payload, draft)
     # The model's last line names a direction; it becomes a vibration, not words.
     text, direction = split_direction(answer)
+    text = trim_closers(text)  # no "Let me know if you need anything else." at the end
     if not text:
         raise APIError(502, "The AI Sandbox returned no usable answer. Please retry.")
     reply = {"text": text, "verification": verification, "direction": direction}

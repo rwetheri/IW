@@ -27,6 +27,7 @@ the conversation and how the system prompt is built.
 | `quiz.js` | The setup quiz: one question per screen, answers saved at the end |
 | `preferences.py` | Newer settings (clock directions, distance units, mobility aid, landmarks, usable vision) and settings suggested from the chat |
 | `evaluate.py` | Measures the challenger on your own photos and times it; writes a review page |
+| `closers.py` | Trims closing offers ("Let me know if you need anything else") from the end of replies |
 | `verify.py` | Second-AI check: a different model reviews each answer (and each Live mode update) against the photos and can correct it |
 | `app_ui.js` | Page rendering (messages, pending photos, settings panel), speech synthesis, view switching |
 | `ios/`, `capacitor.config.json`, `package.json`, `scripts/build-web.mjs` | The iPhone app wrapper (Capacitor) for full vibration |

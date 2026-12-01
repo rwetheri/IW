@@ -168,8 +168,8 @@ SUGGESTION_RULE = (
     + "; ".join(f"{key}={'|'.join(values)}" for key, values in SUGGESTABLE.items())
     + ". For example, \"stop telling me about chairs and bags\" is obstacles.floorItems=off, \"that's "
     "too much, keep it short\" is detailLevel=less, and \"use clock positions\" is directionStyle=clock. "
-    "The app will ask the user before changing anything, so don't say you changed a setting; you may "
-    "say you can update their settings if they'd like. Write at most one SETTING line, and none if "
+    "The app will ask the user before changing anything, so don't say you changed a setting, and "
+    "don't ask about it yourself; the app asks for you. Write at most one SETTING line, and none if "
     "the preference matches their current settings, is unclear, or the user is dealing with a hazard. "
     "This line is removed before the user hears you."
 )

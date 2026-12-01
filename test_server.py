@@ -15,6 +15,7 @@ import verify
 import live
 import directions
 import preferences
+import closers
 
 ENV = {"AI_SANDBOX_KEY": "test-secret", "SANDBOX_MODEL": "gpt-4o"}
 
@@ -510,6 +511,36 @@ class ReviewFormatTests(unittest.TestCase):
             self.assertIn("Model not found", verify.last_failure)
             self.assertEqual(verify.verify_answer(payload(), "Hi.", lambda *a, **k: "Looks good!")[1], "unavailable")
             self.assertIn("unexpected format", verify.last_failure)
+
+
+class CloserTests(unittest.TestCase):
+    def test_general_offers_are_trimmed_from_the_end(self):
+        for ending in ["Let me know if you need anything else.", "Would you like more help?",
+                       "Feel free to ask if you have questions.", "I'm here to help!", "Is there anything else?",
+                       "If you need more details, just ask.", "Hope this helps. Stay safe!",
+                       "Would you like me to guide you further?", "Do you need any more help?"]:
+            with self.subTest(ending=ending):
+                self.assertEqual(closers.trim_closers("The elevator is on your right. " + ending),
+                                 "The elevator is on your right.")
+
+    def test_real_questions_and_content_are_kept(self):
+        for reply in ["The door ahead is closed. Is it the one you want?",
+                      "There's a hallway ahead. Can you take a photo to your left?",
+                      "Let me know is printed on the poster.", "Let me know if you need anything else."]:
+            with self.subTest(reply=reply):
+                self.assertEqual(closers.trim_closers(reply), reply.strip(), "a reply is never emptied")
+
+    def test_chat_replies_are_trimmed(self):
+        client = server.app.test_client()
+        with patch.dict(os.environ, ENV), patch.object(server, "call_gemini",
+                return_value="Room 302 is on your right. Let me know if you need anything else.\nDIRECTION: right"):
+            os.environ.pop("VERIFIER_MODEL", None)
+            with client.post("/api/chat", json=payload(), base_url="http://127.0.0.1:4173") as response:
+                self.assertEqual(response.get_json()["text"], "Room 302 is on your right.")
+
+    def test_prompt_forbids_closing_offers(self):
+        self.assertIn("Never close with an offer", gemini.build_system_prompt(default_settings()))
+        self.assertNotIn("if they'd like", preferences.SUGGESTION_RULE)
 
 
 class PreferenceTests(unittest.TestCase):
