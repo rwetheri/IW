@@ -272,6 +272,34 @@ def debug_check(row, folder):
         print("Error:", error.message)
 
 
+def load_previous(out_folder):
+    """Results from an earlier run into the same folder, keyed by (photo, question).
+
+    Only finished photos count: an error, or a check that was unavailable, means the
+    photo is asked again.
+    """
+    path = out_folder / "results.csv"
+    if not path.exists():
+        return {}
+    number = lambda value: float(value) if value not in (None, "") else None
+    numbers = lambda value: [float(v) for v in (value or "").split(";") if v]
+    previous = {}
+    with open(path, newline="") as file:
+        for row in csv.DictReader(file):
+            done = (not row.get("error") and row.get("iteration 4 final (with check)")
+                    and row.get("check result") not in ("unavailable", "error", ""))
+            if not done:
+                continue
+            previous[(row["photo"], row["question"])] = {
+                "draft": row["iteration 4 draft (no check)"], "final": row["iteration 4 final (with check)"],
+                "verification": row["check result"], "draft_seconds": number(row.get("draft seconds")),
+                "check_seconds": number(row.get("check seconds")),
+                "iteration1": row.get("iteration 1") or "", "iteration1_seconds": number(row.get("iteration 1 seconds")),
+                "live_seconds": numbers(row.get("live seconds")), "live_check_seconds": numbers(row.get("live check seconds")),
+            }
+    return previous
+
+
 def summarize_times(results):
     def stats(values):
         values = [v for v in values if v is not None]
@@ -281,9 +309,10 @@ def summarize_times(results):
     ok = [r for r in results if not r.get("error")]
     return {
         "iteration1_chat": stats([r.get("iteration1_seconds") for r in results]),
-        "chat_without_check": stats([r["draft_seconds"] for r in ok]),
-        "chat_check_adds": stats([r["check_seconds"] for r in ok]),
-        "chat_with_check": stats([r["draft_seconds"] + r["check_seconds"] for r in ok]),
+        "chat_without_check": stats([r.get("draft_seconds") for r in ok]),
+        "chat_check_adds": stats([r.get("check_seconds") for r in ok]),
+        "chat_with_check": stats([r["draft_seconds"] + r["check_seconds"] for r in ok
+                                  if r.get("draft_seconds") is not None and r.get("check_seconds") is not None]),
         "live_without_check": stats([s for r in ok for s in r.get("live_seconds", [])]),
         "live_check_adds": stats([s for r in ok for s in r.get("live_check_seconds", [])]),
     }
@@ -294,11 +323,15 @@ def write_results(results, out_folder):
     with open(out_folder / "results.csv", "w", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["photo", "question", "truth", "iteration 1", "iteration 4 draft (no check)",
-                         "iteration 4 final (with check)", "check result", "draft seconds", "check seconds", "error"])
+                         "iteration 4 final (with check)", "check result", "draft seconds", "check seconds", "error",
+                         "iteration 1 seconds", "live seconds", "live check seconds"])
+        seconds = lambda values: ";".join(f"{v:.2f}" for v in values or [])
         for r in results:
             writer.writerow([r["photo"], r["question"], r["truth"], r.get("iteration1", ""), r.get("draft", ""), r.get("final", ""),
-                             r.get("verification", ""), round(r.get("draft_seconds", 0), 2),
-                             round(r.get("check_seconds", 0), 2), r.get("error", "")])
+                             r.get("verification", ""), round(r.get("draft_seconds") or 0, 2),
+                             round(r.get("check_seconds") or 0, 2), r.get("error") or "",
+                             round(r["iteration1_seconds"], 2) if r.get("iteration1_seconds") else "",
+                             seconds(r.get("live_seconds")), seconds(r.get("live_check_seconds"))])
     times = summarize_times(results)
     (out_folder / "timing.json").write_text(json.dumps(times, indent=2))
     page = REVIEW_PAGE.replace("__DATA__", json.dumps({
@@ -332,6 +365,7 @@ def main(argv=None):
                         help="ask each photo a leading question (one that assumes a sign or room is there) "
                              "instead of its labels.csv question; results go to results-leading/")
     parser.add_argument("--question", help="ask every photo this question instead (results go to their own folder)")
+    parser.add_argument("--fresh", action="store_true", help="redo every photo instead of reusing finished ones")
     parser.add_argument("--debug-check", action="store_true",
                         help="send the first photo to the second model and print its full error, then stop")
     args = parser.parse_args(argv)
@@ -356,28 +390,49 @@ def main(argv=None):
     if args.debug_check:
         debug_check(rows[0], folder)
         return
-    results = []
-    for number, row in enumerate(rows, 1):
-        print(f"[{number}/{len(rows)}] {row['photo']} ...", end=" ", flush=True)
-        result = run_photo(row, folder, args.live_runs)
-        print(result.get("error") or result["verification"], flush=True)
-        results.append(result)
-    if not args.no_iteration_1:
-        payloads = [r["payload"] for r in results]
-        for result, answer in zip(results, run_baseline(args.baseline, payloads)):
-            result["iteration1"] = (answer.get("text") or "").strip()
-            result["iteration1_error"] = answer.get("error")
-            result["iteration1_seconds"] = answer.get("seconds")
-    failed = [r for r in results if r.get("error")]
-    if failed:
-        print(f"\n{len(failed)} of {len(results)} photos failed. First error: {failed[0]['error']}")
-        if len(failed) == len(results):
-            print("Nothing to review until this is fixed. Check AI_SANDBOX_KEY, SANDBOX_MODEL, and VERIFIER_MODEL in .env.")
     if args.question:
         slug = "-".join("".join(c if c.isalnum() else " " for c in args.question.lower()).split())[:40]
         out_folder = folder / f"results-{slug or 'question'}"
     else:
         out_folder = folder / ("results-leading" if args.leading else "results")
+    # Photos that finished in an earlier run into this folder aren't asked again, so a run
+    # cut short (Wi-Fi drop, key limit) can be picked up by running the same command.
+    previous = {} if args.fresh else load_previous(out_folder)
+    if previous:
+        print(f"Reusing {len(previous)} finished photo(s) from the last run (add --fresh to redo everything).")
+    results = []
+    for number, row in enumerate(rows, 1):
+        key = (row["photo"].strip(), (row.get("question") or "").strip() or "What's in front of me?")
+        print(f"[{number}/{len(rows)}] {row['photo']} ...", end=" ", flush=True)
+        if key in previous:
+            jpeg = to_jpeg(folder / key[0])
+            image = {"mimeType": "image/jpeg", "data": base64.b64encode(jpeg).decode()}
+            result = {"photo": key[0], "question": key[1], "truth": (row.get("truth") or "").strip(),
+                      "image": image["data"], **previous[key],
+                      "payload": {"settings": SETTINGS, "messages": [{"role": "user", "text": key[1], "images": [image]}]}}
+            print("already done", flush=True)
+        else:
+            result = run_photo(row, folder, args.live_runs)
+            print(result.get("error") or result["verification"], flush=True)
+        results.append(result)
+        if number % 5 == 0:
+            write_results(results, out_folder)  # saved as it goes, so stopping early loses little
+    if not args.no_iteration_1:
+        todo = [r for r in results if not r.get("error") and not r.get("iteration1")]
+        if todo:
+            for result, answer in zip(todo, run_baseline(args.baseline, [r["payload"] for r in todo])):
+                result["iteration1"] = (answer.get("text") or "").strip()
+                result["iteration1_error"] = answer.get("error")
+                result["iteration1_seconds"] = answer.get("seconds")
+    i1_failed = [r for r in results if r.get("iteration1_error")]
+    if i1_failed:
+        print(f"\nIteration 1 failed for {len(i1_failed)} photo(s): {i1_failed[0]['iteration1_error']}\n"
+              "Run the same command again later to fill those in.")
+    failed = [r for r in results if r.get("error")]
+    if failed:
+        print(f"\n{len(failed)} of {len(results)} photos failed. First error: {failed[0]['error']}")
+        if len(failed) == len(results):
+            print("Nothing to review until this is fixed. Check AI_SANDBOX_KEY, SANDBOX_MODEL, and VERIFIER_MODEL in .env.")
     times = write_results(results, out_folder)
     print("\nTiming (median seconds):")
     for name, value in times.items():

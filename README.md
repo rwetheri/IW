@@ -470,6 +470,11 @@ It also times chat replies and Live mode with and without the check.
 
 `results/results.csv` has the raw answers and `results/timing.json` the timing.
 
+If a run is cut short (a Wi-Fi drop, a timed-out check, a key limit), run the same command
+again: photos that already finished are reused, and only the failed ones (and any missing
+Iteration 1 answers) are asked again. Results are saved every five photos. Add `--fresh` to
+redo everything.
+
 Each run also writes `compare.html`: a blind side-by-side of Iteration 1's answer and Iteration
 4's final answer. The two are labeled A and B in a random order per photo; you tick whether each
 states something that isn't there, misses something important, or is clear and easy to act on,
